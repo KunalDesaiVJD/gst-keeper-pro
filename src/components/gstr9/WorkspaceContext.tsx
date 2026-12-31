@@ -27,6 +27,7 @@ import { isItcStop, itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor } from '@/lib/gstr9/c9Itc12';
+import { t8LapsedLegacyFor } from '@/lib/gstr9/table8Lapsed';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
 import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -390,6 +391,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const woffLegacy = woffLegacyFor(period);
   const c9AutoLegacy = c9AutoLegacyFor(period);
   const c9Itc12Legacy = c9Itc12LegacyFor(period);
+  const t8LapsedLegacy = t8LapsedLegacyFor(period);
   // ITC on RCM goes with the payment (25 Dec 2026); a working verified or locked before keeps the whole books RCM.
   const rcmPaidLegacy = rcmPaidLegacyFor(period);
   // That ITC is the RCM as per portal, 3.1(d) (28 Dec 2026); a working verified or locked before keeps the books' less unpaid.
@@ -399,8 +401,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const reasonSideLegacy = reasonSideLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {

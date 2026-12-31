@@ -6,6 +6,7 @@
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
 
+import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote } from '../table8Lapsed';
 import { relevantFindings } from '../bridgeRelevance';
 import {
   ALL_HEADS, HEAD_LABEL, MONTH_FULL, MONTH_SHORT, PaperBuilder, SECTION_TITLE, T5_LABEL, fmtHeads, int, muted, nz, paper, rate, round2,
@@ -333,7 +334,11 @@ const SUPPLEMENT: Record<string, Sup> = {
     ] as Array<[string, Tax, string?]>).filter(([l, t]) => nz(t) || /^Table/.test(l)));
     taxTable(s, p, heads, 'Table 8: what is behind 8C and 8G', ([
       ['8C typed', docs.gstr9.t8C ? w.g9.t8.C : null], ['8C as the working makes it', w.g9.t8CDefault], ['8G as the working makes it', w.g9.t8GDefault], ['8D not yet split into 8E and 8F', nz(w.g9.t8Unsplit) ? w.g9.t8Unsplit : null],
+      ['ITC that lapsed, on ITC reco', w.g9.t8Lapsed?.lapsed ?? null], [`Of it in 8${w.g9.t8Lapsed?.row ?? 'E'}, as far as 8D holds it`, w.g9.t8Lapsed?.inTable ?? null],
     ] as Array<[string, Tax | null]>));
+    (['E', 'F'] as const).forEach((row) => { const said = t8LapsedNote(w, row); if (said) p.note(`8${row}: ${said}`); });
+    const lastYear = lastYearNotIn6A1(w);
+    if (lastYear) p.note(lastYearNotIn6A1Text(lastYear));
     if (docs.portal.gstr9Meta.t8aNotComputed) p.note('8A is nil because the portal has not computed it for this client.');
     const F = c.x.itcFigures;
     if (F?.length) {

@@ -2811,3 +2811,22 @@ beside it, and the step says when the computed one has changed since. The phone 
   reversed takes nothing back by itself: Table 7 against 4B(1) asks about it.
 
 Check: `node scripts/verify-gstr9-rule42.mjs` (case 24), `supabase/tests/full_schema/test_94e_rule4243_override.sql`.
+
+## 73. Lapsed ITC goes to Table 8E or 8F by itself (31 Dec 2026)
+
+Kunal: "why ITC lapsed not linked to 8E?" The reason "Not claimed, lapsed" stayed on ITC reco, and 8E / 8F had to be typed.
+
+**The form**: Table 8 compares GSTR-2B (8A) with the return, not the books. 8E is ITC in 8A not availed in GSTR-3B, 8F the part not availed because it was ineligible; "ideally, if 8D is positive,
+the sum of 8E and 8F shall be equal to 8D", and 8D may be negative. `src/lib/gstr9/table8Lapsed.ts`:
+
+- **Per tax head**, the lapsed ITC of ITC reco fills 8E as far as 8D (8A less 8B less 8C) still holds it, and 8K follows. **8F** instead when the reason's words say it is ineligible, blocked or s.17(5).
+- **POSITION**: 8D is the test of "in 8A and not claimed"; bills are not matched one by one. A lapse 8D has no room for is not in GSTR-2B, or was claimed and reversed, so it is in 8B and
+  Table 7 already and 8E would count it twice. It stays out and the row says so in one line. If another bill claimed outside 8A hides it, the figure is typed.
+- **A typed figure stays**, a typed nil too (`gstr9.t8Typed`); "Use the lapsed ITC in 8E" on ITC reco › Tables 8, 12 & 13 takes it off. A row left at nil before this counts as not typed.
+- **Not asked again**: 8D reads the reason of ITC reco (§67).
+- **Locked or verified before** `T8_LAPSED_FROM`: 8E and 8F stay as checked, and the row says what would come once the working is reopened.
+- **8D below nil because of last year's ITC**: when the reason on 8D says so and Table 6A1 is nil, that ITC is still in 6(B) and so in 8B. The step points it out with a link to the last year effect
+  (Duties & Taxes › Input), which closes 8D. A pointer, never a stop, and nothing is entered by itself.
+- Paper C2 shows the lapsed ITC, the part in 8E / 8F and the same words; the form tables carry the figures. The phone uses the same rows.
+
+Check: `node scripts/verify-gstr9-table8-lapsed.mjs`.

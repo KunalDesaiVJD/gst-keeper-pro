@@ -636,8 +636,11 @@ export interface Gstr9ManualDoc {
   };
   /** 8C typed (the Table 13 ITC less imports and RCM, which 8C leaves out) — null = Table 13. */
   t8C?: TaxIn | null;
+  /** 8E / 8F: nil and not typed = the ITC that lapsed, as far as 8D holds it (table8Lapsed.ts). */
   t8E: TaxIn;
   t8F: TaxIn;
+  /** A person typed the row, a nil included. */
+  t8Typed?: { E?: boolean; F?: boolean };
   /** 8G IGST (and cess) paid on imports as per the bills of entry — null = 8H + 8H1 (nothing lapses). */
   t8G: TaxIn | null;
   t8H1: TaxIn;
@@ -1201,6 +1204,8 @@ export interface WorkspaceContext {
   rcmPaidLegacy?: boolean;
   /** Verified or locked before RCM_PORTAL_FROM (rcmPaid.ts): ITC of the books RCM less what was not paid, not of 3.1(d) itself. */
   rcmPortalLegacy?: boolean;
+  /** Verified or locked before T8_LAPSED_FROM (table8Lapsed.ts): 8E and 8F stay as typed, not filled from the lapsed ITC. */
+  t8LapsedLegacy?: boolean;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */
   c9Itc12Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */

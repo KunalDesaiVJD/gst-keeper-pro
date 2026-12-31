@@ -334,9 +334,7 @@ function bvpAnswers(x: AnswerInput, d: DiffLine): HelpFix[] {
 
 /** Table 8D: what is left in GSTR-2B goes to 8E or 8F; what was availed above it is said in words. */
 function table8D(x: AnswerInput, d: DiffLine): HelpFix[] {
-  const g = x.docs.gstr9;
-  const n = (t: TaxIn): Tax => ({ i: t.i, c: t.c, s: t.s ?? t.c, x: t.x });
-  const [e, f] = [n(g.t8E), n(g.t8F)];
+  const { E: e, F: f } = x.workings.g9.t8; // typed, or the ITC that lapsed (table8Lapsed.ts)
   const left = Object.fromEntries(HEADS.map((h) => [h, r2(Math.max(0, d.diff[h] - e[h] - f[h]))])) as unknown as Tax;
   const over = Object.fromEntries(HEADS.map((h) => [h, r2(Math.max(0, -d.diff[h]))])) as unknown as Tax;
   const some = (t: Tax) => HEADS.some((h) => t[h] > 0.004);

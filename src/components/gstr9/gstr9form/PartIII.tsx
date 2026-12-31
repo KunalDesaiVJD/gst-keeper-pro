@@ -28,6 +28,8 @@ import {
 import { rule42Final7C, rule43Year7D } from '../figure/targetsReco';
 import { useVariance } from './useVariance';
 import { t8bLabel } from '@/lib/gstr9/t8bRule';
+import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote, t8RowTyped } from '@/lib/gstr9/table8Lapsed';
+import { StepNotice } from '../notices/StepNotices';
 
 const hasTax = (t: Tax, eps = 0.005) => Math.abs(t.i) > eps || Math.abs(t.c) > eps || Math.abs(t.s) > eps || Math.abs(t.x) > eps;
 
@@ -284,7 +286,7 @@ export const Table7: React.FC = () => {
 // ---------------------------------------------------------------------------
 
 export const Table8: React.FC = () => {
-  const { workings, docs, financialYear } = useWorkspace();
+  const { workings, docs, financialYear, readOnly } = useWorkspace();
   const variance = useVariance().of('8');
   const g = workings.g9;
   const t8 = g.t8;
@@ -294,6 +296,17 @@ export const Table8: React.FC = () => {
   const typed = <Src kind="typed" title="Typed in ITC reco" />;
   const computed = <Src kind="computed" />;
   const igstOnly = { c: <Dash />, s: <Dash /> };
+  // 8E / 8F: the ITC that lapsed on ITC reco, or in one line why it is not here (docs §73).
+  const lapsedNote = (row: 'E' | 'F') => {
+    const text = t8LapsedNote(workings, row);
+    return (
+      <>
+        {t8RowTyped(docs.gstr9, row) ? typed : <RowSrc step="itc" src={<Src kind="computed" title="Not typed: the ITC that lapsed on ITC reco, as far as 8D holds it." />} />}
+        {text && <span className="ml-1 text-[11px] text-muted-foreground">{text}</span>}
+      </>
+    );
+  };
+  const lastYear = readOnly ? null : lastYearNotIn6A1(workings);
 
   const rows: MatrixRow[] = [
     {
@@ -337,9 +350,9 @@ export const Table8: React.FC = () => {
           typed
         ),
     },
-    { key: '8D', code: '8D', label: 'Difference [A − (B + C)]', value: t8.D, signed: true, total: true, diffKey: 'g9.8D', note: computed },
-    { key: '8E', code: '8E', label: 'ITC available but not availed', value: t8.E, note: typed, link: itcEntry8('8E') },
-    { key: '8F', code: '8F', label: 'ITC available but ineligible', value: t8.F, note: typed, link: itcEntry8('8F') },
+    { key: '8D', code: '8D', label: 'Difference [A − (B + C)]', value: t8.D, signed: true, total: true, diffKey: 'g9.8D', note: lastYear ? <>{computed}<span className="ml-1 text-[11px] text-warning">Last year’s ITC is not in Table 6A1</span></> : computed },
+    { key: '8E', code: '8E', label: 'ITC available but not availed', value: t8.E, note: lapsedNote('E'), link: itcEntry8('8E') },
+    { key: '8F', code: '8F', label: 'ITC available but ineligible', value: t8.F, note: lapsedNote('F'), link: itcEntry8('8F') },
     {
       key: '8G',
       code: '8G',
@@ -373,6 +386,11 @@ export const Table8: React.FC = () => {
       }
     >
       <NoItcBuilderNote />
+      {lastYear && (
+        <StepNotice id="lye6a1" level="todo" short="Last year’s ITC is not in Table 6A1" action={<StepLink step="duties" tab={{ dutiestab: 'input' }}>Duties &amp; Taxes › Input</StepLink>}>
+          {lastYearNotIn6A1Text(lastYear)}
+        </StepNotice>
+      )}
       <MatrixTable rows={rows} heads={FORM_TAX_HEADS} headLabels={FORM_HEAD_LABELS} label="GSTR-9 Table 8" className={FORM_MATRIX_SCROLL} variance={variance} />
       <Note tone="position">
         {g.t8BSixBOnly
@@ -381,7 +399,7 @@ export const Table8: React.FC = () => {
         8C is Table 13 unless typed (type it to leave out imports and RCM); the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
       </Note>
       <p className="text-[11px] text-muted-foreground">
-        8C (when not Table 13), 8E, 8F, 8G and 8H1 are typed on <StepLink step="itc" tab={{ itctab: 'next' }}>ITC reco › Tables 8, 12 &amp; 13</StepLink>; this table only shows them.
+        8C (when not Table 13), 8G and 8H1 are typed on <StepLink step="itc" tab={{ itctab: 'next' }}>ITC reco › Tables 8, 12 &amp; 13</StepLink>; 8E and 8F take the ITC that lapsed on ITC reco unless typed there.
       </p>
       {dPositive && (
         <p className={hasTax(unsplit) ? 'rounded bg-warning/15 px-2 py-1 text-xs text-foreground' : 'text-xs text-success-strong'}>
