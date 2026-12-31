@@ -72,6 +72,7 @@ import { carpetBooksReversal, carpetCgByMonth, carpetRatioOn, computeCarpetYear,
 import { periodOf as periodOfMonth } from './rule42';
 import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuYear } from './buReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
+import { fillTable8Lapsed, type T8Lapsed } from './table8Lapsed';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
@@ -592,6 +593,8 @@ export interface Workings {
     addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
+    /** The ITC that lapsed and what of it 8E / 8F took (table8Lapsed.ts, docs §75); absent = nothing lapsed. */
+    t8Lapsed?: T8Lapsed;
     /** 8G when not typed: 8H + 8H1. */
     t8GDefault: Tax;
     /** 8C when not typed: Table 13. */
@@ -3104,7 +3107,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   diffs.forEach((d) => { if (d.open) { stepOpen[d.step] += 1; stepOpen.review += 1; } });
   const untiedCount = diffs.filter((d) => d.open || d.untied).length;
 
-  return {
+  const out: Workings = {
     ctx,
     tolerance: tol,
     r43,
@@ -3223,6 +3226,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     untiedCount,
     stepOpen,
   };
+  // 8E / 8F take the ITC that lapsed (docs §75). Last, for it reads the reasons as they stand; nothing but 8K reads them.
+  fillTable8Lapsed(out, docs, !!ctx.t8LapsedLegacy);
+  return out;
 }
 
 /** The four quarters of the FY, months in order (QRMP). */

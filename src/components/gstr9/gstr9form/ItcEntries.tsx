@@ -1,6 +1,7 @@
 import React from 'react';
 import type { TaxIn } from '@/lib/gstr9/types';
 import { zIn } from '@/lib/gstr9/defaults';
+import { t8LapsedNote, t8RowTyped } from '@/lib/gstr9/table8Lapsed';
 import { SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import type { FixedRowDef } from './hooks';
@@ -56,8 +57,20 @@ export const Table6Entries: React.FC = () => {
 
 /** 8C (when not Table 13), 8E, 8F, 8G, 8H1. */
 export const Table8Entries: React.FC = () => {
-  const { workings } = useWorkspace();
+  const { workings, docs, update } = useWorkspace();
   const g = workings.g9;
+  // Blank = the ITC that lapsed on ITC reco, as far as 8D holds it (table8Lapsed.ts). A nil that was typed is a figure too.
+  const t8Def = (row: 'E' | 'F', label: string, title: string): FixedRowDef<TaxIn | null> => ({
+    id: `8${row}`,
+    code: `8${row}`,
+    label,
+    title: `${title}. Leave blank to take the ITC that lapsed on ITC reco, as far as 8D holds it.`,
+    read: (d) => (t8RowTyped(d, row) ? (row === 'E' ? d.t8E : d.t8F) : null),
+    write: (d, v) => ({ ...d, [row === 'E' ? 't8E' : 't8F']: v ?? zIn(), t8Typed: { ...d.t8Typed, [row]: v != null } }),
+    computed: row === 'E' ? g.t8.E : g.t8.F,
+  });
+  const resetRow = (row: 'E' | 'F') => update('gstr9', (d) => ({ ...d, [row === 'E' ? 't8E' : 't8F']: zIn(), t8Typed: { ...d.t8Typed, [row]: false } }));
+  const notes = (['E', 'F'] as const).map((row) => ({ row, text: t8LapsedNote(workings, row) })).filter((n) => n.text);
   const defs: FixedRowDef<TaxIn | null>[] = [
     {
       id: '8C',
@@ -68,8 +81,8 @@ export const Table8Entries: React.FC = () => {
       write: (d, v) => ({ ...d, t8C: v }),
       computed: g.t8CDefault,
     },
-    { id: '8E', code: '8E', label: 'Available, not availed', title: 'ITC available but not availed', read: (d) => d.t8E, write: (d, v) => ({ ...d, t8E: v ?? zIn() }) },
-    { id: '8F', code: '8F', label: 'Available but ineligible', title: 'ITC available but ineligible', read: (d) => d.t8F, write: (d, v) => ({ ...d, t8F: v ?? zIn() }) },
+    t8Def('E', 'Available, not availed', 'ITC available but not availed'),
+    t8Def('F', 'Available but ineligible', 'ITC available but ineligible'),
     {
       id: '8G',
       code: '8G',
@@ -94,10 +107,22 @@ export const Table8Entries: React.FC = () => {
   return (
     <SectionCard
       title="Table 8 entries — 8C, 8E, 8F, 8G, 8H1"
-      description="8C follows Table 13 unless typed (type it to leave out imports and RCM); 8E + 8F explain the 8D difference; 8G is the IGST on imports per the bills of entry."
+      description="8C follows Table 13 unless typed (type it to leave out imports and RCM); 8E and 8F take the ITC that lapsed on ITC reco unless typed, as far as 8D holds it; 8G is the IGST on imports per the bills of entry."
       excelRef="GSTR-9 rows 82–90"
     >
+      <EntryHeading
+        actions={(['E', 'F'] as const).map((row) => (
+          <ResetButton key={row} show={t8RowTyped(docs.gstr9, row)} onClick={() => resetRow(row)}>
+            Use the lapsed ITC in 8{row}
+          </ResetButton>
+        ))}
+      >
+        Typed rows
+      </EntryHeading>
       <TaxEntryGrid defs={defs} label={T8_ENTRIES_LABEL} />
+      {notes.map((n) => (
+        <p key={n.row} className="text-[11px] text-muted-foreground"><b>8{n.row}</b> {n.text}</p>
+      ))}
     </SectionCard>
   );
 };
