@@ -4,8 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { DiffLine } from '@/lib/gstr9/engine';
+import type { BvpDisposition } from '@/lib/gstr9/types';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
-import { sameAmountRemarks, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
+import { otherSideWords, sameAmountRemarks, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useGoFigure } from '../figure/FigLink';
@@ -23,10 +24,19 @@ export const SharedRemarkCard: React.FC<{ line: DiffLine; phone?: boolean; onLea
   if (!s) return null;
   return (
     <div role="note" className={cn('space-y-2 bg-muted/60', phone ? 'rounded-xl px-3.5 py-3 text-[13px]' : 'rounded-md px-2.5 py-2 text-xs', className)}>
+      {s.other && <p className="text-foreground">Filled by itself. {otherSideWords(s)}</p>}
       {s.sources.map((x) => <SourceRemark key={x.key} source={x} line={line} phone={phone} onLeave={onLeave} />)}
       {!s.closes && s.why && <p className="text-muted-foreground">{s.partial ? s.why : `It is not enough on this line yet: ${s.why}`}</p>}
     </div>
   );
+};
+
+/** Before a move is saved: the line that will be filled with it (docs §66). */
+export const OtherSideHint: React.FC<{ line: DiffLine; disp: BvpDisposition | null; phone?: boolean }> = ({ line, disp, phone }) => {
+  const { workings: w } = useWorkspace();
+  const other = line.bvp?.otherRow ? w.diffs.find((d) => d.key === line.bvp!.otherRow) : null;
+  if (!other || disp !== (/^(out|g9\.t5)\./.test(line.key) ? 'wrong_row' : 'timing')) return null;
+  return <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>{other.label} is the other side of this amount, so this remark fills it too.</p>;
 };
 
 const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boolean; onLeave?: () => void }> = ({ source: x, line, phone, onLeave }) => {

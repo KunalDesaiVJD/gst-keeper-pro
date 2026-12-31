@@ -21,7 +21,7 @@ import { dmy } from '@/lib/gstr9/filedStatus';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
-import { SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
+import { OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
@@ -30,7 +30,7 @@ import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
-import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
@@ -445,7 +445,7 @@ const DiffsView: React.FC = () => {
  * saved through the working's own justify (the versioned save the desktop
  * uses), then read for its GSTR-9 effect as the desktop does. A difference is
  * split across reasons here too (29 Dec 2026, docs §41); a 9C line linked to its
- * form table, a Table 4 pair closed together and a must-tie line are done on the desktop.
+ * form table and a must-tie line are done on the desktop.
  */
 const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({ line, onClose }) => {
   const { justify, readOnly: held, canEditReasons, workings: w } = useWorkspace();
@@ -468,14 +468,11 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   if (!d) return <PhoneSheet open={false} onOpenChange={() => onClose()} title="">{null}</PhoneSheet>;
   const st = diffStatus(d, w.tolerance);
   const linked = !!GSTR9C_LINKED_REASONS[d.key];
-  const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
-    ? table4Offsets(w.outward.rows, w.outward.diffTotal, w.tolerance) : null;
-  const paired = !!offsets && offsets.keys.includes(d.key);
   const desk = d.mustTie ? `It must tie: ${d.mustTie}`
     : d.key === 'pay.balance' ? 'Record the DRC-03 or GSTR-3B effect on Payables, on the desktop.'
       : linked ? 'This reason is also a GSTR-9C form table text; change it on the desktop.'
         : null;
-  const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
+  const options = d.bvp ? bvpDispositionsFor(d.key) : [];
   /** The remark of the same money elsewhere answers here (sharedRemarks.ts). */
   const sharedHere = !!d.shared?.closes && !d.justification?.text?.trim() && !ownWords;
   const canWrite = !readOnly && !desk && !sharedHere;
@@ -548,8 +545,8 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
           })}
           {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} tolerance={w.tolerance} phone /> : null}
           <TableLinks line={d} disp={disp} split={split} no9c={!!w.ctx.no9c} phone />
+          {canWrite && !split ? <OtherSideHint line={d} disp={disp} phone /> : null}
           {d.bvp.problem && d.requiresReason && (!!d.justification?.text || (!disp && !split)) ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
-          {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
         </div>
       ) : null}
       {canWrite ? (

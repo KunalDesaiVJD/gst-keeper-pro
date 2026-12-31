@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
-import { SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
+import { OtherSideHint, SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
 import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
 import { useRemarkEffects } from './remarks/useRemarkEffects';
 import { AlertTriangle, CheckCircle2, CircleDot, EqualApproximately, Info, MessageSquareText, RotateCcw } from 'lucide-react';
@@ -20,7 +20,7 @@ import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { saysWhy } from '@/lib/gstr9/itcStop';
 import { headsNotAsked } from '@/lib/gstr9/yearTotal';
-import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
@@ -544,12 +544,6 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
     setSplit(splitOpened(d));
     setOwnWords(false);
   };
-  // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
-  const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
-    ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
-    : null;
-  const pairedOffsets = offsets && offsets.keys.includes(d.key) ? offsets : null;
-
   // Payables not yet set off: nothing to write here, the DRC-03 is recorded on Payables.
   if (d.key === 'pay.balance') {
     return (
@@ -752,7 +746,6 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                             return;
                           }
                           setDisp(o.key);
-                          if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
                           if (o.key === 'prev_fy' && isPrevFyLine(d.key) && !draft.trim()) setDraft(docs.gstr9.prevFy?.note?.trim() ?? '');
                         }}
                         className={cn(
@@ -771,11 +764,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   disp && <div className="text-[11px] text-muted-foreground">{bvpDispositionsFor(d.key).find((o) => o.key === disp)?.hint}</div>
                 )}
                 <TableLinks line={d} disp={disp} split={split} no9c={!!workings.ctx.no9c} onOpen={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }} />
-                {pairedOffsets && disp === 'wrong_row' && (
-                  <div className="text-[11px] text-muted-foreground">
-                    Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
-                  </div>
-                )}
+                {!readOnly && !split && <OtherSideHint line={d} disp={disp} />}
                 {d.bvp.problem && d.requiresReason && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
                 {d.bvp.notServed && <Note tone="warn">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</Note>}
                 {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}
@@ -839,13 +828,6 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
               onClick={() => {
                 if (d.bvp && split) justify(d.key, draft, d.diff, null, split);
                 else justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
-                // "Reported in another row" on a Table 4 row that another row offsets closes them together (15 Dec 2026).
-                if (disp === 'wrong_row' && pairedOffsets) {
-                  pairedOffsets.keys.filter((k) => k !== d.key).forEach((k) => {
-                    const line = workings.diffs.find((x) => x.key === k);
-                    if (line) justify(k, draft, line.diff, 'wrong_row');
-                  });
-                }
                 // The app's rules read the remark at once, with no AI call; the pop-over stays open to show the effect and the button that asks the assistant.
                 if (draft.trim() && draft.trim() !== text) suggest(d, draft);
               }}

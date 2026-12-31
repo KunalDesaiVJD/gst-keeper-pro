@@ -2641,3 +2641,28 @@ Kunal: "export functionality should cover entire Workings of Annual Return (9/9c
 
 Check: `node scripts/verify-gstr9-export-complete.mjs` (in `npm run typecheck`): a fictitious working with a figure or words of its own in every field of every
 sheet; each must be on a paper. `--out <dir>` writes the sample Excel and PDF to look at.
+
+## 66. The other side of a move is filled by itself (Kunal, 31 Dec 2026)
+
+Kunal: "when there is 1 remarks reported in another row- the other row should be automatically updated and no need of human updatation. Find
+similar kind of remarks in entire where this kind of linkage is there and do that automation changes."
+
+A reason that says an amount sits elsewhere has two sides. Given on one, the other side reads it (`src/lib/gstr9/otherSide.ts`,
+`DiffLine.shared.other`); nothing is stored, so a reason changed or taken off is changed or gone there too.
+
+- **Tables 4 and 5, "Reported in another row"** (or that part of a split): the one row whose difference cancels with it on value and every tax head
+  (within the tolerance; 4I, 5H and 5K read the other way round) closes with the same reason and says "the same amount sits in …".
+- **Months of Duties & Taxes (output, input) and RCM, "Timing, evens out in the year"**: the month that cancels with it reads the remark. A month's
+  reason stays optional (§36) and the year's total asks exactly as before.
+- **Several on one**: lines a person marked, which together cancel with one blank line (three months paid in March), fill that line.
+- **It asks instead** when two lines could be the other side, when a head or the value does not cancel, when the remark has a blank or the figures
+  moved, or when the other side has words of its own, which always stand. Before saving, the box names the line it will fill.
+- **A found pair is judged on itself**: its two sides leave nothing between the rows, so another row still open (a real difference in 4A) no longer
+  holds it open. That other row, and the Table 4 total, still ask for their own tax.
+- **Table 4 less the rows closed by a reason of their own** (4A paid by DRC-03): when what is left ties on value and every tax head, rows with no
+  remark close by themselves as they do when the whole of Table 4 ties (19 Dec 2026), and the remark names the rows left out.
+- **Linked before, unchanged**: one remark for the same difference (§55); Tables 12, 13 and 6A1 with the ITC lines; Duties & Taxes with 7J vs books
+  (§41); DRC-03 with Payables. Portal cells typed over have no reason to pick, so an equal amount there is only offered.
+- Never on GSTR-9C lines, and never on a working locked before `BVP_FROM`. Excel, PDF and the variance notes print the filled remark with its source.
+
+Check: `node scripts/verify-gstr9-other-side.mjs`.

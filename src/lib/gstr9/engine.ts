@@ -73,8 +73,9 @@ import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from './linkedReasons';
-import { blanksWhy } from './remarkBlanks';
-import { shareRemarks, sharedTableText, type SharedRemark } from './sharedRemarks';
+import { blanksWhy, hasBlanks } from './remarkBlanks';
+import { otherSides } from './otherSide';
+import { otherSideOf, shareRemarks, sharedTableText, type SharedRemark } from './sharedRemarks';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -283,6 +284,8 @@ export interface DiffLine {
      * it closes with (table4Offsets). Absent elsewhere.
      */
     autoOffset?: string;
+    /** The one line this difference cancels with, neither having a remark yet: a reason that says the amount moved there fills both (otherSide.ts, §66). */
+    otherRow?: string;
     /** The line that asks for this same difference (yearTotal.ts): this one needs no reason of its own. */
     askedOn?: string;
     /** The difference its box places, where that is more than what the line itself still asks (29 Dec 2026, docs §41): the
@@ -2101,6 +2104,26 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   }, 0);
   /** Table 4 rows together, value and tax (only once the portal's Table 4 is in). */
   const table4Diff = gstr9Present ? t4Rest : undefined;
+  // The other side of a move between rows is filled by itself (31 Dec 2026, Kunal; otherSide.ts, docs §66).
+  const movedRows = otherSides(!gstr9Present || bvpLegacy ? [] : [
+    ...outwardRows.map((r) => ({ key: `out.${r.key}`, diff: r.diff, hasTax: true })),
+    ...t5Diffs.map(([code, t]) => ({ key: `g9.t5.${code}`, diff: val(t), hasTax: false })),
+  ].map(({ key, diff, hasTax }) => {
+    const text = (J[key]?.text ?? '').trim();
+    const at = J[key]?.diffAt ? subV(diff, { ...val(), ...J[key].diffAt }) : val();
+    return {
+      key, left: asSupply(key, subV(diff, closedApart(key, diff, hasTax))), blank: !text,
+      marked: !!text && !hasBlanks(text) && hasDisposition(J[key], 'wrong_row') && Math.max(hasTax ? maxAbs(at) : 0, Math.abs(at.t)) <= tol + 1e-9,
+    };
+  }), tol);
+  // What Table 4 still differs by once the rows closed by a reason of their own are left out: when it ties, the rows
+  // left offset each other, as they do when the whole of Table 4 ties (table4Offsets).
+  const t4LeftOut = !gstr9Present || bvpLegacy || t4Offset ? [] : outwardRows.filter((r) => maxAbs(closedApart(`out.${r.key}`, r.diff, true), true) > tol + 1e-9);
+  const t4RestOffset = t4LeftOut.length ? table4Offsets(
+    outwardRows.map((r) => ({ ...r, diff: subV(r.diff, closedApart(`out.${r.key}`, r.diff, true)) })), t4Rest, tol, t4LeftOut.map((r) => r.table),
+  ) : null;
+  /** What a "Reported in another row" reason is judged on: a move whose other side is found leaves nothing between the rows. */
+  const rowsFor = (key: string) => (movedRows.matched.has(key) ? { rowsTogether: 0, table4Diff: table4Diff && val() } : { rowsTogether, table4Diff });
   // Last year's excess tax adjusted in this year's GSTR-3Bs (31 Dec 2026, docs §62): each GSTR-3B's shortfall against the
   // books, less what another reason of that month already explains. The year's line also leaves out what the months'
   // own "Previous FY excess tax adjusted" has used.
@@ -2239,7 +2262,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], prevExcess: prevExcessFor(key),
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], ...rowsFor(key), lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], prevExcess: prevExcessFor(key),
           ...(key === 'dti.year' ? { prev6a1Year } : {}),
           ...sideRule, ...(!ctx.reasonSideLegacy && key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
@@ -2264,7 +2287,19 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       // (the total asks for it), but for a DRC-03, which puts tax in Payables.
       const optional = !!opts.optional && yearAsks;
       const needs = differs(residual) && (!optional || !!textB);
-      const autoOffset = needs && t4Offset && isOutRow(key) && t4Offset.keys.includes(key) ? t4Offset.text : undefined;
+      const offsets = t4Offset ?? (textB ? null : t4RestOffset);
+      const from = needs && !(t4Offset && isOutRow(key)) ? movedRows.fills.get(key) : undefined;
+      if (from) {
+        // The other side of a move a person has already explained: it reads that remark, and asks nothing (docs §66).
+        diffs.push({
+          key, step, label, a, b, diff, direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
+          hasTaxable, hasTax, informational: false, requiresReason: false, justification: jb, stale: false, open: false, untied: false,
+          bvp: { problem: null, residual, covered: false }, shared: otherSideOf(from, 'row'),
+        });
+        return;
+      }
+      const autoOffset = needs && offsets && isOutRow(key) && offsets.keys.includes(key) ? offsets.text : undefined;
+      const mate = needs && !autoOffset ? movedRows.mate.get(key) : undefined;
       const open = !autoOffset && needs && (!!problem || staleB) && (!optional || (hasDisposition(jb, 'drc03') && (!!ctx.reasonSideLegacy || drc03Puts(key, jb, residual))));
       diffs.push({
         key, step, label, a, b, diff,
@@ -2278,7 +2313,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
         bvp: {
           problem: autoOffset || (optional && !needs) ? null : problem, residual,
           covered: (kids.length > 0 || !!opts.residual || !!askedOn) && mag > tol + 1e-9 && !needs,
-          ...(autoOffset ? { autoOffset } : {}), ...(askedOn ? { askedOn } : {}),
+          ...(autoOffset ? { autoOffset } : {}), ...(mate ? { otherRow: mate } : {}), ...(askedOn ? { askedOn } : {}),
           ...(askedOn && opts.elsewhere?.box ? { box: whole } : {}), ...(askedOn && opts.elsewhere?.said ? { said: opts.elsewhere.said } : {}), ...(opts.notServed && needs ? { notServed: opts.notServed } : {}),
           ...(key === 'dti.year' || key === 'itc.books' ? { held: { t12, t13, ...(prev6a1ByKey[key] ? { prev6a1: prev6a1ByKey[key] } : {}) } } : {}),
         },
@@ -2812,7 +2847,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       const read = (v: ValTax) => (flip ? negV(v) : v);
       return bvpProblem({
         key: d.key, disposition: j.disposition, split: j.split, text: j.text, diff: read(d.bvp!.residual), hasTax: d.hasTax, hasTaxable: d.hasTaxable, tol,
-        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[d.key], prev6a1: prev6a1ByKey[d.key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[d.key], prevExcess: prevExcessFor(d.key),
+        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[d.key], prev6a1: prev6a1ByKey[d.key], ...rowsFor(d.key), lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[d.key], prevExcess: prevExcessFor(d.key),
         ...(d.key === 'dti.year' ? { prev6a1Year } : {}),
         ...sideRule, ...(!ctx.reasonSideLegacy && d.key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
         ...(itcStop && d.key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
@@ -3160,7 +3195,9 @@ function movedSince(d: DiffLine, tolerance: number): boolean {
 export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKind; label: string } {
   const text = d.justification?.text?.trim() ?? '';
   // The remark of the same money elsewhere: the line is explained, and says so. A line others already closed keeps its own words.
-  if (d.shared?.closes && !d.open && !d.bvp?.covered && !d.bvp?.askedOn) return { kind: 'justified', label: 'Same remark' };
+  if (d.shared?.closes && !d.open && !d.bvp?.covered && !d.bvp?.askedOn) {
+    return { kind: 'justified', label: d.shared.other ? BVP_LABEL[d.shared.other === 'row' ? 'wrong_row' : 'timing'] : 'Same remark' };
+  }
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
   if (d.blanks && d.open) return { kind: 'open', label: 'Fill the blanks' };
   if (d.stale && !(d.optional && !d.open) && !d.bvp?.covered) return { kind: 'recheck', label: 'Re-check' };

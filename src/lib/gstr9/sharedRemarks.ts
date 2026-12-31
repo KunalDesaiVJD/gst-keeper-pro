@@ -14,8 +14,9 @@
  * assistant's ready words into GSTR-9C (`Justification.ready`).
  */
 import type { DiffLine, StepKey } from './engine';
-import { dispositionOf, splitOf } from './bvpRule';
+import { dispositionOf, partDiffs, splitOf } from './bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from './linkedReasons';
+import { otherSides } from './otherSide';
 import { hasBlanks } from './remarkBlanks';
 import { cleanReasonText } from './reasonText';
 import { isDeductedLine } from './sameMoney';
@@ -41,7 +42,15 @@ export interface SharedRemark {
   /** What happened, as said on the source, where it can be picked here too. */
   disposition?: BvpDisposition;
   split?: BvpSplitPart[];
+  /** This line is the other side of a move the source explains: another row of Tables 4 / 5, or another month (otherSide.ts, docs §66). */
+  other?: 'row' | 'month';
 }
+
+/** A remark read from the other side of a move; the source lines are filled in by shareRemarks, once every line is there. */
+export const otherSideOf = (keys: string[], other: 'row' | 'month'): SharedRemark => ({
+  sources: keys.map((key) => ({ key, label: key, step: 'gstr9' as StepKey, text: '', by: null })), closes: true, other,
+  disposition: other === 'row' ? 'wrong_row' : 'timing',
+});
 
 const TAX = ['i', 'c', 's', 'x'] as const;
 const MONTH = /^(dto|dti|rcm)\.(apr|may|jun|jul|aug|sep|oct|nov|dec|jan|feb|mar)$/;
@@ -137,9 +146,21 @@ function behind(d: DiffLine, diffs: DiffLine[], tol: number, seen: Set<string> =
   return unique(diffs.filter((x) => under.test(x.key) && touches(x)).flatMap((x) => (stands(x) ? [sourceOf(x)] : behind(x, diffs, tol, seen))));
 }
 
+/** The line's name without what it compares ("… (4B): books vs GSTR-9"). */
+const shortLabel = (label: string): string => label.replace(/: books vs (GSTR-9|GSTR-3B|3B|portal)$/i, '');
+
+/** What this line is to the source of its remark, in its own words; '' unless it is the other side of a move. */
+export function otherSideWords(s: Pick<SharedRemark, 'sources' | 'other'> | null | undefined): string {
+  if (!s?.other) return '';
+  const names = s.sources.map((x) => shortLabel(x.label));
+  const of = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} together` : names[0];
+  return s.other === 'row' ? `Reported in another row: the same amount sits in ${of}.` : `Evens out within the year: the same amount, the other way round, is in ${of}.`;
+}
+
 /** The remark's words, each with its line when there are several. */
-export function sharedText(s: Pick<SharedRemark, 'sources'> | null | undefined): string {
+export function sharedText(s: Pick<SharedRemark, 'sources' | 'other'> | null | undefined): string {
   if (!s?.sources.length) return '';
+  if (s.other) return [otherSideWords(s), sharedText({ sources: s.sources })].join(' ');
   if (s.sources.length === 1) return s.sources[0].text;
   return s.sources.map((x) => `${x.label}: ${x.text}`).join('\n');
 }
@@ -162,8 +183,24 @@ export interface ShareInput {
  */
 export function shareRemarks(diffs: DiffLine[], opts: ShareInput): void {
   const tol = opts.tolerance;
+  // The other side of a move (docs §66): rows were matched as the lines were judged; the months of one comparison here.
+  (['dto', 'dti', 'rcm'] as const).forEach((side) => {
+    const months = diffs.filter((d) => d.optional && d.bvp && MONTH.exec(d.key)?.[1] === side);
+    const { fills, mate } = otherSides(months.map((d) => {
+      const timing = own(d) && stands(d) ? partDiffs(d.justification, leftOf(d)).find((p) => p.disposition === 'timing') : undefined;
+      return { key: d.key, left: { ...leftOf(d), ...(timing?.diff ?? {}) }, marked: !!timing, blank: !own(d) };
+    }), tol);
+    months.forEach((d) => {
+      const from = fills.get(d.key);
+      if (from) d.shared = otherSideOf(from, 'month');
+      else if (mate.has(d.key)) d.bvp!.otherRow = mate.get(d.key);
+    });
+  });
+  diffs.forEach((d) => {
+    if (d.shared?.other) d.shared = { ...d.shared, sources: d.shared.sources.flatMap((s) => diffs.filter((x) => x.key === s.key).map(sourceOf)) };
+  });
   const plan = diffs.map((d): SharedRemark | null => {
-    if (own(d) || d.mustTie || d.informational || d.bvp?.autoOffset || d.key === 'pay.balance') return null;
+    if (d.shared || own(d) || d.mustTie || d.informational || d.bvp?.autoOffset || d.key === 'pay.balance') return null;
     const is9c = isGstr9cLine(d.key);
     if (is9c && opts.tableText(d.key).trim()) return null;
     const closed = behind(d, diffs, tol);
