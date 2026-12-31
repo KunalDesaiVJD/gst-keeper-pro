@@ -447,9 +447,9 @@ export function carpetBooksReversal(p: { ratio: number; te: Tax }, chain: { cg: 
 
 const WORD = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 /** GSTR-9C Table 13: the part of 12F that is the residential-area reversal, in the characters the utility takes. */
-export function reasonCarpetBooks(t: Tax, financialYear: string): string | null {
+export function reasonCarpetBooks(t: Tax, financialYear: string, [books, row]: readonly [string, string] = ['Table 12A', 'Table 12F']): string | null {
   const heads = HEADS.filter((h) => Math.abs(t[h]) >= 0.005)
     .map((h) => `${WORD[h]} ${t[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
   if (!heads) return null;
-  return `ITC attributable to the residential carpet area for FY ${financialYear} (${heads}) is reversed under rules 42 and 43 and reported in Table 7 of GSTR-9. The books in Table 12A show ITC before this reversal, so it appears in Table 12F.`;
+  return `ITC attributable to the residential carpet area for FY ${financialYear} (${heads}) is reversed under rules 42 and 43 and reported in Table 7 of GSTR-9. The books in ${books} show ITC before this reversal, so it appears in ${row}.`;
 }

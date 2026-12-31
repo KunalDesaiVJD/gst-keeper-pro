@@ -786,7 +786,7 @@ function buBlock(c: Ctx, p: PaperBuilder): void {
   ]], { keyCols: 8 });
   w.bu.rows.forEach((x) => t.data(
     x.row.month ? MONTH_FULL[x.row.month] : '', x.row.project ?? '', x.row.scope ? BU_SCOPE_LABEL[x.row.scope] : '', x.row.buDate ?? '', x.row.reference ?? '',
-    x.row.shownIn ? BU_SHOWN_LABEL[x.row.shownIn] : '', x.row.creditOf ? BU_CREDIT_LABEL[x.row.creditOf] : '', x.problem ?? 'Counted',
+    x.row.shownIn ? BU_SHOWN_LABEL[x.row.shownIn] : '', x.row.creditOf ? BU_CREDIT_LABEL[x.row.creditOf] : '', x.problem ?? (x.todo.length ? `Counted. Still to fill in: ${x.todo.join(', ')}` : 'Counted'),
     ...srcTax(x.tax, heads, () => 'typed'), ...taxCells(x.thisYear, heads), ...taxCells(x.earlier, heads), x.row.note ?? '',
   ));
   t.total(lbl('TOTAL COUNTED', 8), ...taxCells(w.bu.total, heads), ...taxCells(w.bu.thisYear, heads), ...taxCells(w.bu.earlier, heads));
@@ -2185,8 +2185,8 @@ function gstr9c(c: Ctx): WorkingPaper {
   t14.total('14R', 'Total amount of eligible ITC availed', ...vtTot(W.t14.R, undefined, true, from('C3.R')));
   t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t14.S, 'portal', false) : vtTot(W.t14.S, undefined, false, from('D1.7.J'))));
   // 14T is S − R, the sign C3's T (R − S) reverses: computed here, not linked.
-  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), just('gstr9c.14T'));
-  reasons('15', 'Reasons for un-reconciled difference in ITC', C.t15Reasons, 'gstr9c.14T');
+  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), [W.t14.autoReason, just('gstr9c.14T')].filter(Boolean).join(' '));
+  reasons('15', 'Reasons for un-reconciled difference in ITC', W.t15Reasons, 'gstr9c.14T');
 
   p.h3('Tax payable on un-reconciled difference in ITC (due to reasons specified in Tables 13 and 15 above)', '16');
   const t16 = p.table([['No.', 'Description', 'Amount payable']], { keyCols: 2 });

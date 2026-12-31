@@ -11,12 +11,13 @@
 //    Nothing is ever worded for it here.
 //
 // Pure: runs in Node (scripts/verify-gstr9-help.mjs).
+import { BU_CREDIT_LABEL, emptyBuReversal } from './buReversal';
 import { namesPrevFy, previousFy } from './prevExcess';
 import {
   asSupply, BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isMonthLine, partDiffs, splitOf,
 } from './bvpRule';
 import { computeWorkings, MONTH_LABEL, rowTax, type DiffLine, type Workings } from './engine';
-import { applyWrites, readPath, reworded, undoWrites, rs, type HelpFinding, type HelpFix, type HelpWrite } from './help';
+import { applyWrites, readPath, reworded, takenTwice, undoWrites, rs, type HelpFinding, type HelpFix, type HelpWrite } from './help';
 import type { Next3b } from './itcCase';
 import { itcAnswer, saysWhy } from './itcStop';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, linkedReasonField, sameReason } from './linkedReasons';
@@ -552,12 +553,64 @@ function pulledMonths(x: AnswerInput, d: DiffLine): HelpFix[] {
     shows: [{ label: 'GSTR-3B', from: 'not in the working', to: months.map((m) => MONTH_LABEL[m]).join(', ') }] }];
 }
 
+/**
+ * ITC reversed on BU, all of it in one press (Kunal, 31 Dec 2026, docs §72): the entry from the GSTR-3B (or the one
+ * already begun), the reversal 7H1 takes off twice, and the reason written before the entry, on what is left now.
+ * What is left keeps the answer a person had given (not claimed); any other answer is asked on its own line.
+ */
+function buFix(x: AnswerInput): HelpFix[] {
+  const writes: HelpWrite[] = [];
+  const shows: HelpFix['shows'] = [];
+  const sure: string[] = [];
+  let w = x.workings;
+  const put = (more: HelpWrite[]) => { writes.push(...more); w = computeWorkings(applyWrites(x.docs, writes), x.workings.ctx); };
+  const saved = x.docs.duties_input.buReversals ?? [];
+  const begun = new Map((w.bu?.rows ?? []).map((r) => [r.id, r]));
+  const rows = [
+    ...saved.map((r) => {
+      const b = begun.get(r.id);
+      return b?.problem && b.from3B && !HEADS.some((h) => Math.abs(b.tax[h]) > 0.004) ? { ...r, tax: { ...b.from3B } } : r;
+    }),
+    ...w.buHints.map((h) => ({ ...emptyBuReversal(`help-bu-${h.month}`), month: h.month, shownIn: h.shownIn, tax: { ...h.tax } })),
+  ].map((r) => (r.creditOf || !r.month || !r.shownIn ? r : { ...r, creditOf: 'earlier' as const }));
+  if (JSON.stringify(rows) !== JSON.stringify(saved)) {
+    put([{ doc: 'duties_input', path: ['buReversals'], value: rows }]);
+    rows.filter((r) => !saved.some((s) => JSON.stringify(s) === JSON.stringify(r))).forEach((r) => {
+      const was = saved.find((s) => s.id === r.id);
+      const now = w.bu?.rows.find((k) => k.id === r.id);
+      shows.push({ label: `BU reversal, ${r.month ? MONTH_LABEL[r.month] : ''} GSTR-3B`, from: !was ? 'not entered' : begun.get(r.id)?.problem ? 'not counted' : 'whose ITC not chosen', to: now?.problem ?? `${amountWords(now?.tax ?? {})}, ${BU_CREDIT_LABEL[r.creditOf!].toLowerCase()}` });
+    });
+    sure.push('This reversal was made for the BU, and is of ITC taken in earlier years. If some of it is this year’s, choose that on Duties & Taxes › Input.');
+  }
+  const twice = takenTwice(w);
+  if (twice) {
+    put([{ doc: 'gstr9', path: ['t7', 'revInside4A'], value: true }]);
+    shows.push({ label: 'Table 7H1', from: `takes off ${amountWords(twice)}`, to: 'leaves it out' });
+  }
+  const d = w.diffs.find((l) => l.key === 'itc.books');
+  if (d?.bvp && d.open && dispositionOf(d.justification) === 'lapsed' && d.justification?.effect?.status !== 'applied' && HEADS.every((h) => d.bvp!.residual[h] <= w.tolerance)) {
+    const left = d.bvp.residual;
+    // Paise are rounding, not ITC given up.
+    const real = { ...zero(), ...Object.fromEntries(HEADS.map((h) => [h, Math.abs(left[h]) > w.tolerance ? left[h] : 0])) } as ValTax;
+    const text = sentence(d.key, 'lapsed', real, d);
+    const { effect: _e, ...rest } = d.justification!;
+    put(reasonWrites({ ...x, docs: applyWrites(x.docs, writes), workings: w }, { ...d, justification: rest }, text, 'app', { disposition: 'lapsed' }));
+    shows.push({ label: 'Reason, 7J vs books', from: d.justification!.text.trim() || 'none', to: text });
+    sure.push(`The ${amountWords(real)} still left was not claimed in any GSTR-3B.`);
+  }
+  if (!writes.length) return [];
+  const o = outcome(x, writes);
+  if (!o) return [];
+  return [{ id: 'bu', label: 'Complete the BU correction', writes, shows, effect: o.effect, ...(sure.length || o.asks ? { sure: [...sure, o.asks].filter(Boolean).join(' ') } : {}) }];
+}
+
 // ───────────────────────── All of it ─────────────────────────
 
 /** Every one-click correction for a finding: the ones help.ts already gives, then the complete answers. */
 export function answersFor(x: AnswerInput, f: HelpFinding): HelpFix[] {
   const more = ((): HelpFix[] => {
     if (f.id === 'line.pay.balance') return setOffFixes(x);
+    if (f.id === 'bu.fix') return buFix(x);
     if (f.id === 'itc.writeoff') return writeOffFixes(x);
     if (f.id.startsWith('g9.neg.')) return belowNil(x, f.id.slice('g9.neg.'.length) as 't12' | 't13');
     if (/^(slip|swap|same)\./.test(f.id)) return monthFigures(x, f);

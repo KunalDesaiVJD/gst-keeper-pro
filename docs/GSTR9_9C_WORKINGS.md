@@ -2737,7 +2737,8 @@ shown nowhere in this year's GSTR-9, and 7J may differ from the GSTR-3B for it.
 | Of earlier years | in no row of Table 7 | 6A stays as filed; 6A1 takes it out, as a minus |
 | Of this year | 7C (Rule 42) | already out of 6B, so not in 7C again |
 
-- **A row counts only when complete**: month, project, full or partial, BU date, BU number or working, where it is shown, amount, whose ITC. It is refused above the month's 4(B)(1), with no
+- **A row counts as soon as its money is known**: the month, where it is shown and the amount (§72). The project, BU date and number, full or partial, and whose ITC are a to-do on the
+  row; not chosen, the ITC is taken as of earlier years. It is refused above the month's 4(B)(1), with no
   GSTR-3B for the month, or when an approved Builder › ITC Reversal working is posted in that GSTR-3B (the same credit is never counted twice).
 - **It is no pass for ITC.** Beyond or short of the amount entered stays a difference and stops Mark prepared, Verify and Lock as before (§34). The GSTR-3B's own figure is shown beside
   the entry (4(B)(1) less the month's residential share; or 4(B)(1) ÷ E÷F less 4(A) when netted) and is taken only by a press.
@@ -2791,3 +2792,22 @@ Every message of a step is now a chip on one line under the step's title; a clic
 - The phone's working screen uses the same line.
 
 A new message on a step is a `StepNotice`, never a banner. Check: `node scripts/verify-gstr9-step-notices.mjs`.
+
+## 72. A BU reversal explained once is never asked again, and Help corrects it in one press (31 Dec 2026)
+
+Kunal: "i have explained in duties & taxes but software is not understanding ... Why such kind of unnecessary remarks are coming? Ask 14 help to fix such kind of things".
+The entry on Duties & Taxes was saved but not counted, because details that change no figure were blank, and every later step asked again.
+
+- **Counted on the money alone** (`buReversal.ts`, `todo`): the month, 4(B)(1) or 4(A)(5), and the amount. The rest is shown as "still fill in" on the card, the phone, the paper and Help,
+  and holds nothing. POSITION: whose ITC it is, when not chosen, is read as **earlier years** (no row of Table 7). This year's ITC must be chosen, as it goes in 7C.
+- **GSTR-9C 12F and 14T** write what the working knows by itself in Tables 13 **and 15** (`t14.autoReason`, `t15Reasons`): the residential-area reversal, this year's ITC reversed on BU, and,
+  with a BU entry, the ITC a person has answered on 7J vs books as not claimed and given up (`reasonGivenUp`, a fixed sentence, never AI's words). A person's own words still carry as before (§55).
+  Where 7J vs books is itself open, 12F and 14T wait for it and ask nothing.
+- **Part explained**: the line gives the amounts still to explain, never "say why the rest differs".
+- **Step 14 Help, "Complete the BU correction"** (`bu.fix` in `help.ts`, `buFix` in `helpAnswers.ts`): one item in place of several. It enters the reversal the GSTR-3B points to (or completes
+  the entry begun), takes the suspended ITC out of 7H1 where it is taken off twice, and puts the figures of an earlier "Not claimed" reason right for what is left. It says what the person confirms.
+  Where no such answer was given, what is left is asked on 7J vs books, once.
+- **No looser on ITC**: anything beyond the entry is still a difference and still stops the sign-off.
+- Workings locked before 31 Dec 2026, 8:30 PM IST keep Tables 13 and 15 as reviewed (`c9KnownLegacy`).
+
+Check: `node scripts/verify-gstr9-bu-reversal.mjs`.

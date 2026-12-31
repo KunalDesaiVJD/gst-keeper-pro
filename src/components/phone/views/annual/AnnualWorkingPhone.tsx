@@ -349,10 +349,10 @@ const CarpetSplitPhone: React.FC = () => {
         <ListGroup label="ITC reversed on BU">
           {(w.bu?.rows ?? []).map((r) => (
             <ListRow key={r.id} title={`${r.row.project || 'BU reversal'}${r.row.month ? ` · ${MONTH_LABEL[r.row.month]} GSTR-3B` : ''}`}
-              sub={r.problem ?? [r.row.scope && BU_SCOPE_LABEL[r.row.scope], r.row.buDate, r.row.shownIn && BU_SHOWN_LABEL[r.row.shownIn], `earlier years ${inr(sumTax(r.earlier))}, this year ${inr(sumTax(r.thisYear))}`].filter(Boolean).join(' · ')}
+              sub={r.problem ?? [r.row.scope && BU_SCOPE_LABEL[r.row.scope], r.row.buDate, r.row.shownIn && BU_SHOWN_LABEL[r.row.shownIn], `earlier years ${inr(sumTax(r.earlier))}, this year ${inr(sumTax(r.thisYear))}`, r.todo.length > 0 && `still to fill in: ${r.todo.join(', ')}`].filter(Boolean).join(' · ')}
               trailing={inr(sumTax(r.tax))} />
           ))}
-          {w.buHints.map((h) => <ListRow key={h.month} title={`${MONTH_LABEL[h.month]} GSTR-3B`} sub="Looks like a BU reversal: enter it on the desktop, Duties & Taxes › Input" trailing={inr(sumTax(h.tax))} />)}
+          {w.buHints.map((h) => <ListRow key={h.month} title={`${MONTH_LABEL[h.month]} GSTR-3B`} sub="Looks like a BU reversal: step 14 Help enters it in one press" trailing={inr(sumTax(h.tax))} />)}
         </ListGroup>
       ) : null}
       <KeyValueCard rows={[
@@ -662,7 +662,7 @@ const TablesView: React.FC = () => {
             { label: '12C To be claimed later', value: inr(sumTax(c12.C)), numeric: true },
             { label: '12E Claimed in GSTR-9 (7J)', value: inr(sumTax(c12.E)), numeric: true },
             { label: '12F Unreconciled', value: <span className="font-semibold">{inr(sumTax(c12.F))}</span>, numeric: true },
-          ]} note={w.gstr9c.itc12.on ? `12B is GSTR-9 Table 6A1 and 12C is Table 13 less Table 12.${w.gstr9c.itc12.net12C ? ` 12C here: ${w.gstr9c.itc12.net12C}.` : ''}${w.gstr9c.itc12.autoReason ? ` ${w.gstr9c.itc12.autoReason}` : ''}` : undefined} />
+          ]} note={w.gstr9c.itc12.on ? `12B is GSTR-9 Table 6A1 and 12C is Table 13 less Table 12.${w.gstr9c.itc12.net12C ? ` 12C here: ${w.gstr9c.itc12.net12C}.` : ''}${w.gstr9c.itc12.autoReason ? ` ${w.gstr9c.itc12.autoReason}` : ''}${w.gstr9c.t14.autoReason ? ` Table 15: ${w.gstr9c.t14.autoReason}` : ''}` : undefined} />
           <DeskOnlyNote kind="push" fact="The GSTR-9C JSON for the portal is made on the desktop, from the GSTR-9C step’s Portal JSON tab." />
           <DeskOnlyNote kind="pull" fact={filedG9 ? 'Filed GSTR-9 pulled.' : 'Filed GSTR-9 not pulled yet.'} />
         </>

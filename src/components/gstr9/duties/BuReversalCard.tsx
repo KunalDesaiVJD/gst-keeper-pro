@@ -113,6 +113,7 @@ const RowEditor: React.FC<{ line: BuRow; cess: boolean; readOnly: boolean; onCha
       )}
       {r.creditOf === 'both' && <TaxFields label="Of it, this year’s ITC" value={r.thisYear} cess={cess} disabled={readOnly} onSave={(thisYear) => onChange({ thisYear })} />}
       <Field label="Note (optional)" disabled={readOnly} value={r.note ?? ''} onSave={(v) => onChange({ note: v.trim() })} />
+      {line.todo.length > 0 && <p className="text-xs text-warning-strong">Counted already. For the file, still fill in {line.todo.join(', ')}.</p>}
       {line.problem ? <p className="text-xs text-warning-strong">{line.problem}</p> : (
         <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
           <li>Earlier years&rsquo; ITC {fmtTax(line.earlier)}: in no row of GSTR-9 Table 7. This year&rsquo;s ITC {fmtTax(line.thisYear)}{line.row.shownIn === '4B1' ? ': in Table 7C.' : ': already out of Table 6.'}</li>
@@ -134,7 +135,7 @@ const BuReversalCard: React.FC<{ cess: boolean }> = ({ cess }) => {
   return (
     <SectionCard
       title="ITC reversed on BU (full or partial)"
-      description="Enter it once here. The month, the year, 7J vs books and GSTR-9C then clear by themselves. Anything beyond the amount entered stays a difference."
+      description="Enter it once here. The month, the year, 7J vs books and GSTR-9C then clear by themselves. Step 14 Help can do the whole correction in one press. Anything beyond the amount entered stays a difference."
       actions={!readOnly ? <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => add()}><Plus className="mr-1 h-3.5 w-3.5" />Add BU reversal</Button> : undefined}
     >
       {!readOnly && w.buHints.map((h) => (

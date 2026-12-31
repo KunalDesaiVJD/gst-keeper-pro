@@ -820,7 +820,7 @@ export function extraPapers(c: Ctx): ExtraPaper {
         W.t5.OCg ? ['5O, of which capital goods', INR(W.t5.OCg)] : null, ...from.map(([k, v]): [string, string] => [`Table 9, row ${k}`, { sales: 'Sales ledger', rcm: 'RCM', 'sales+rcm': 'Sales ledger and RCM', none: 'Not placed', typed: 'Typed' }[v]]),
         W.itc12.on && ['12B and 12C', `From the ${W.itc12.from.B === 'filed' ? 'filed GSTR-9' : 'working'} (6A1) and the ${W.itc12.from.C === 'filed' ? 'filed GSTR-9' : 'working'} (Table 13 less Table 12)`],
         W.itc12.net12C && ['12C', W.itc12.net12C], W.itc12.reclaimIn13 && nz(W.itc12.reclaimIn13) && ['Reclaimed ITC inside Table 13', fmtHeads(W.itc12.reclaimIn13)],
-        W.itc12.autoReason && ['12F, reason written by the working', W.itc12.autoReason], ['Tables 11 and 16', W.addAuto ? 'Filled from Payables after set-offs' : 'As typed'], !!C.actName?.trim() && ['Act the accounts are audited under', C.actName],
+        W.itc12.autoReason && ['12F, reason written by the working', W.itc12.autoReason], W.t14.autoReason && ['14T, reason written by the working', W.t14.autoReason], ['Tables 11 and 16', W.addAuto ? 'Filled from Payables after set-offs' : 'As typed'], !!C.actName?.trim() && ['Act the accounts are audited under', C.actName],
       ]);
       const ask = w.diffs.filter((d) => d.key.startsWith('gstr9c.') && (d.remarkMissing || d.remarkDiffers || d.blanks || d.justification?.ready));
       if (ask.length) {
