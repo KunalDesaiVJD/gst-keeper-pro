@@ -68,7 +68,13 @@ export interface RemarkTally {
   short: string;
 }
 
-export interface TallyLine { diff: ValTax; hasTax: boolean; hasTaxable: boolean }
+export interface TallyLine {
+  diff: ValTax;
+  hasTax: boolean;
+  hasTaxable: boolean;
+  /** Tax already taken off on another row of the form: a remark that names it here names one figure too many. */
+  takenOff?: { where: string; amount: ValTax };
+}
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Two decimals, Indian grouping, without a locale so scripts and the browser agree. */
@@ -328,10 +334,12 @@ export function tallyRemark(remark: string | null | undefined, line: TallyLine, 
     let ok = false;
     let said: number | null = null;
     let out: RemarkFigure[] | null = null;
+    /** All the figures read on this head when some are left out: the remark comes to their sum, not to the tagged ones alone. */
+    let read: RemarkFigure[] | null = null;
     const attempt = (xs: RemarkFigure[], v = h.v) => {
       if (ok || !xs.length) return;
       const m = match(xs, v);
-      if (m.ok) { ok = true; said = abs; out = null; } else if (m.out && !out) out = m.out;
+      if (m.ok) { ok = true; said = abs; out = null; } else if (m.out && !out) { out = m.out; read = v === h.v ? xs : null; }
     };
     if (sharedHeads.has(h.head)) { ok = true; said = abs; }
     attempt(mine);
@@ -372,7 +380,7 @@ export function tallyRemark(remark: string | null | undefined, line: TallyLine, 
       }
     }
     if (!ok && said === null) {
-      const xs = mine.length ? mine : plain;
+      const xs = read ?? (mine.length ? mine : plain);
       said = xs.length ? Math.abs(sumOf(xs)) : null;
       if (out) left = left.length ? left : out;
     }
@@ -423,9 +431,14 @@ export function tallyRemark(remark: string | null | undefined, line: TallyLine, 
   const rest = /\b(?:remaining|balance|rest)\b[^.\n]{0,20}\b(?:diff\w*|amount|due)\b/i.test(text);
   const points = text.split('\n').filter((l) => /^\s*(?:[•▪*-]|\d{1,2}\s*[.)])/.test(l) && /[a-z]/i.test(l));
   const unpriced = points.length > 1 ? points.filter((l) => !figuresIn(l).length).length : 0;
+  // Every figure left out is one the form has already taken off on its own row (12C): say so, not "check whether".
+  const off = line.takenOff;
+  const offHead = bad.length === 1 && bad[0].head !== 't' ? (bad[0].head === 'cs' ? 'c' : bad[0].head) : null;
+  const already = !!off && !!offHead && left.length > 0 && Math.abs(sumOf(left) - off.amount[offHead]) <= closeTo(left.length);
   const hints = [
     offTotal,
-    left.length && bad.length === 1 && left.every((f) => f.amount >= 0.005) ? `It tallies without ${left.map((f) => tallyMoney(f.amount)).join(' and ')}: check whether that belongs to this difference.` : '',
+    already ? `${left.map((f) => tallyMoney(f.amount)).join(' and ')} is already taken off in ${off?.where}, so it is not part of this difference: leave it out of this remark.` : '',
+    !already && left.length && bad.length === 1 && left.every((f) => f.amount >= 0.005) ? `It tallies without ${left.map((f) => tallyMoney(f.amount)).join(' and ')}: check whether that belongs to this difference.` : '',
     unpriced ? `${unpriced} point${unpriced === 1 ? '' : 's'} of the remark ${unpriced === 1 ? 'names' : 'name'} no amount.` : '',
   ].filter(Boolean);
   const hint = hints.length ? hints.join(' ') : undefined;
@@ -506,7 +519,7 @@ const cache = new WeakMap<TallySource, { tolerance: number; tally: RemarkTally |
 function readLine(d: TallySource, tolerance: number, text: string | undefined): RemarkTally | null {
   if (d.bvp?.autoOffset || (d.bvp?.covered && d.bvp.askedOn)) return null;
   const rest = d.explained?.residual ?? d.bvp?.residual;
-  const line = (diff: ValTax): TallyLine => ({ diff, hasTax: d.hasTax, hasTaxable: d.hasTaxable });
+  const line = (diff: ValTax): TallyLine => ({ diff, hasTax: d.hasTax, hasTaxable: d.hasTaxable, takenOff: d.takenOff });
   const whole = tallyRemark(text, line(d.diff), tolerance);
   if (!rest) return whole;
   const part = tallyRemark(text, line(rest), tolerance);
