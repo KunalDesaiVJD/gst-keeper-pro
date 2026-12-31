@@ -112,7 +112,7 @@ export const InterestWorking: React.FC<{
             />
           ) : <div className="text-xs text-muted-foreground">Nothing short: no interest u/s 50.</div>}
           <div className="text-[11px] text-muted-foreground">
-            Simple interest: amount × 18% × days ÷ 365. Days run from the day after “From” up to the date above. Each line starts on the date the law sets: a month reversed short from that month’s GSTR-3B due date (s.50), the Rule 42 year-end true-up from 1 April after the year (rule 42(2)).
+            Simple interest: amount × 18% × days ÷ 365. Days run from the day after “From” up to the date above. Each line starts on the date the law sets: a month reversed short from that month’s GSTR-3B due date (s.50), the Rule 42 year-end true-up from 1 April after the year (rule 42(2)). What a later GSTR-3B reversed stops there, and what the year’s final does not need carries none.
           </div>
         </>
       )}

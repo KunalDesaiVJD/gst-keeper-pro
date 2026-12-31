@@ -2750,3 +2750,23 @@ shown nowhere in this year's GSTR-9, and 7J may differ from the GSTR-3B for it.
 - The Excel and PDF carry it on B4 (a column "Add: reversed on BU" and a block with every field), C2 and Annexure-2 (A6, H1). The phone shows it; it is entered on the desktop.
 
 Check: `node scripts/verify-gstr9-bu-reversal.mjs`.
+
+## 70. Rule 42 / 43: interest only while a reversal that was due stayed unreversed (31 Dec 2026)
+
+Kunal: "Why interest on 42 Reversal is still counting when there is no ITC Reversal on Principal Basis". One month's GSTR-3B showed an exempt supply that Sales
+does not have: provisional reversal for that month, final for the year nil. Payables said nothing was due and still ran interest on the month to the September return.
+
+`src/lib/gstr9/lateReversal.ts` (Rule 42 and Rule 43, per head). Interest to the interest date runs only on what Payables still shows as due:
+
+- **Final lower than the provisional (rule 42(2)(b))**: each period is short only of its share of the final, in proportion to its provisional figure. The rest is credit
+  the client keeps; it is one line in the working with no interest, so a nil explains itself. POSITION: the rule gives interest on the excess of the final over the
+  provisional (42(2)(a)) and is silent on a month left short that the final does not need; the firm charges none. A stricter reading would run s.50 on the month.
+- **Reversed later in the year**: a period's excess settles earlier shorts, oldest first; interest stops the day that GSTR-3B was filed (its due date when not known).
+- **Reversed ahead**: an earlier excess covers later periods, and the true-up, with no interest.
+- **Final higher**: unchanged, from 1 April after the year (42(2)(a)), on what the year's GSTR-3Bs have not already reversed.
+- When only such interest is left, the Payables line says "reversed in the year but late".
+- **Exempt in a GSTR-3B, none on Sales**: a warning on the Rule 42 card and paper C2A, because the nil final rests on Sales being complete.
+- Table 7, the principal and the carpet-area working (its own rule, position 45) do not change. A working locked before 31 Dec 2026 13:00 UTC (`LATE_REVERSAL_FROM`)
+  keeps its interest as reviewed and paid.
+
+Check: `node scripts/verify-gstr9-rule42.mjs` (case 23).

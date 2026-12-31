@@ -26,7 +26,8 @@ import { FY_MONTHS } from './types';
 import type { MonthKey, Rule42Doc, Tax, TaxIn } from './types';
 import type { CapitalGoodsAsset, UseClass } from './capitalGoods';
 import { parseIsoDate, quartersOrPart, reduceByQuarters } from './quarters';
-import { hasTax, interestLine, resolveInterestTo, type InterestLine } from './interest50';
+import { resolveInterestTo, type InterestLine } from './interest50';
+import { lateReversalInterest } from './lateReversal';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const n0 = (v: unknown) => { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : 0; };
@@ -122,6 +123,8 @@ export interface Rule43PeriodIn {
   period: string;
   /** The Rule 42 working's E ÷ F for the period. */
   ratio: number;
+  /** The day its GSTR-3B was filed (ISO), when known. */
+  filedOn?: string | null;
 }
 
 export interface Rule43Input {
@@ -132,6 +135,8 @@ export interface Rule43Input {
   periods: Rule43PeriodIn[];
   /** MM/YYYY of the return that settles what is still due (the Rule 42 posting period). */
   postingPeriod: string;
+  /** Locked before the interest rule of lateReversal.ts. */
+  lateLegacy?: boolean;
   /** Interest u/s 50 up to this ISO date (interest50.ts); absent = the due date of the posting period's GSTR-3B. */
   interestTo?: string | null;
   /** The year's capital goods credit tagged on Purchases / RCM (the Rule 42 working's CG). */
@@ -281,16 +286,14 @@ export function computeRule43(input: Rule43Input): Rule43Result {
 
   const to = resolveInterestTo(input.interestTo, dueOf(input.postingPeriod, false));
   const interestLines: InterestLine[] = [];
-  periods.forEach((p) => {
-    const base = pos(p.short);
-    const line = interestLine({
-      key: `r43-${p.key}`, label: `${p.label} (${p.period}): Rule 43 short reversal`, base, fromMs: dueOf(p.period, quarterly),
-      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
-    });
-    if (hasTax(base)) interestLines.push(line);
-    if (p.notUtilised) return;
-    p.interestDays = line.days;
-    p.interest = line.interest;
+  const late = lateReversalInterest(periods.map((p, k) => ({
+    key: p.key, label: p.label, period: p.period, dueMs: dueOf(p.period, quarterly), need: p.te, reversed: p.reversed,
+    filedOn: input.periods[k].filedOn, notUtilised: p.notUtilised,
+  })), { prefix: 'r43', what: 'Rule 43 short reversal', to, legacy: input.lateLegacy });
+  periods.forEach((p, k) => {
+    interestLines.push(...late.lines[k]);
+    p.interestDays = Math.max(0, ...late.lines[k].map((l) => l.days));
+    p.interest = round(add(...late.lines[k].map((l) => l.interest)));
   });
 
   const tr = round(add(...periods.map((p) => p.tr)));

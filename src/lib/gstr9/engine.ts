@@ -1400,6 +1400,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       rev4B1: P.months[m].itc4b1,
       rev4B2: P.months[m].itc4b2,
       reclaim4D1: P.months[m].itc4dReclaim,
+      filedOn: P.monthMeta?.[m]?.filedDate ?? null,
     })),
     tagged: r42Tagged,
     // POSITION (position 51, 26 Dec 2026): with no yearly true-up a spread of the capital goods credit over the months
@@ -1407,6 +1408,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     cgByMonth: carpetOn ? carpetCgByMonth(ctx.capitalGoods ?? [], ctx.financialYear) : undefined,
     books: r42Books,
     legacyBase: !!ctx.r42BaseLegacy,
+    lateLegacy: !!ctx.lateReversalLegacy,
     builder4B1: addT(builderRev.r42, builderRev.r43, carpetRevYear),
     interestTo: ctx.interestTo,
   });
@@ -1429,9 +1431,10 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     quarterly: !!ctx.quarterly,
     doc: R42,
     assets: ctx.capitalGoods ?? [],
-    periods: r42.periods.map((p, k) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetOn ? carpetRatios[k].ratio : p.ratio })),
+    periods: r42.periods.map((p, k) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetOn ? carpetRatios[k].ratio : p.ratio, filedOn: P.monthMeta?.[p.months[p.months.length - 1]]?.filedDate ?? null })),
     postingPeriod: r42.postingPeriod,
     cgTagged: r42.annual.cg,
+    lateLegacy: !!ctx.lateReversalLegacy,
     interestTo: ctx.interestTo,
   });
   const carpet: CarpetYear | null = carpetOn
@@ -1893,12 +1896,13 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     financialYear: ctx.financialYear, doc: G.writeOffs, candidates: findCandidates(docs), t7A: t7.A, t12, legacy: !!ctx.woffLegacy, interestTo: ctx.interestTo,
   });
   const woffOn = !ctx.woffLegacy && !ctx.noItcBuilder;
+  const lateOnly = (r: { payable: Tax; interest: Tax }) => isNonZeroT(r.interest) && !isNonZeroT(r.payable);
   const inputComponents: PayableSideWorking['components'] = [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
     ...(r42Carried ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
-      { key: 'r42Interest', label: `Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates) to ${fmtDay(r42.interestTo)}`, value: r42.interest, lines: r42.interestLines },
+      { key: 'r42Interest', label: lateOnly(r42) ? 'Interest u/s 50 on Rule 42: reversed in the year but late, so only interest for the delay is left' : `Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates) to ${fmtDay(r42.interestTo)}`, value: r42.interest, lines: r42.interestLines },
     ] : []),
     ...(carpet && isNonZeroT(addT(carpet.payable42, carpet.payable43)) ? [
       { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, not settled by any other month of the year', value: addT(carpet.payable42, carpet.payable43) },
@@ -1908,7 +1912,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     ] : []),
     ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },
-      { key: 'r43Interest', label: `Interest u/s 50 on Rule 43 (each period from its due date) to ${fmtDay(r43.interestTo)}`, value: r43.interest, lines: r43.interestLines },
+      { key: 'r43Interest', label: lateOnly(r43) ? 'Interest u/s 50 on Rule 43: reversed in the year but late, so only interest for the delay is left' : `Interest u/s 50 on Rule 43 (each period from its due date) to ${fmtDay(r43.interestTo)}`, value: r43.interest, lines: r43.interestLines },
     ] : []),
     ...(isNonZeroT(cg.notDone)
       ? [{ key: 'cg186', label: 'Capital goods sold u/s 18(6): shortfall not yet reversed (Annexure-5)', value: cg.notDone }]
