@@ -21,7 +21,7 @@ import { dmy } from '@/lib/gstr9/filedStatus';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
-import { OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
+import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
@@ -419,9 +419,9 @@ const DiffsView: React.FC = () => {
   const [pick, setPick] = useState<DiffLine | null>(() => (initial ? w.diffs.find((d) => d.key === initial) ?? null : null));
   // As the desktop's list: open, or closed but its payment not set off in Payables (both hold Verify).
   const open = w.diffs.filter((d) => d.open || d.untied);
-  const reasoned = w.diffs.filter((d) => (d.requiresReason || d.shared?.closes) && !d.open && !d.untied);
+  const reasoned = w.diffs.filter((d) => (d.requiresReason || d.shared?.closes) && !d.shared?.waits && !d.open && !d.untied);
   const toCheck = w.diffs.filter((d) => tallyNeedsLook(tallyLine(d, w.tolerance)));
-  const all = w.diffs.filter((d) => d.requiresReason || d.shared?.closes || d.open || d.mustTie);
+  const all = w.diffs.filter((d) => d.requiresReason || d.shared?.closes || d.shared?.waits || d.open || d.mustTie);
   const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : filter === 'remark' ? toCheck : all;
   const byStep = STEP_META.map((m) => ({ m, lines: shown.filter((d) => d.step === m.key) })).filter((g) => g.lines.length);
   const blockers = signoffBlockers(w);
@@ -461,7 +461,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   if (d && seen !== d.key) {
     setSeen(d.key);
     setOwnWords(false);
-    setDraft(d.justification?.text ?? (d.shared && !d.shared.closes && !d.shared.partial ? sharedText(d.shared) : ''));
+    setDraft(d.justification?.text ?? (d.shared && !d.shared.closes && !d.shared.partial && !d.shared.waits ? sharedText(d.shared) : ''));
     setDisp(dispositionOf(d.justification) ?? null);
     setSplit(splitOpened(d));
   }
@@ -474,7 +474,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         : null;
   const options = d.bvp ? bvpDispositionsFor(d.key) : [];
   /** The remark of the same money elsewhere answers here (sharedRemarks.ts). */
-  const sharedHere = !!d.shared?.closes && !d.justification?.text?.trim() && !ownWords;
+  const sharedHere = !!(d.shared?.closes || d.shared?.waits) && !d.justification?.text?.trim() && !ownWords;
   const canWrite = !readOnly && !desk && !sharedHere;
   const saveWhy = (draft.trim() ? blanksWhy(draft) : null) ?? pickProblem(d, disp, split, w.tolerance) ?? (!draft.trim() ? 'Write the reason.' : null);
   const served = d.bvp?.askedOn === 'dti.year' && !d.requiresReason;
@@ -513,7 +513,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         : null}
       {yearHeadNotes(d, w.tolerance).length ? <div role="note" className="flex flex-col gap-1 rounded-xl bg-muted px-3.5 py-3 text-[13px]">{yearHeadNotes(d, w.tolerance).map((n) => <div key={n}>{n}</div>)}</div> : null}
       {d.bvp?.notServed ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</div> : null}
-      {d.shared && !d.justification?.text?.trim() ? <SharedRemarkCard line={d} phone /> : null}
+      {d.shared && (!d.justification?.text?.trim() || d.shared.closes) ? <SharedRemarkCard line={d} phone /> : null}
       {sharedHere && !readOnly && !desk && !elsewhere ? <button type="button" className="min-h-[44px] text-left text-[13px] font-semibold text-primary" onClick={() => setOwnWords(true)}>Write a different remark here</button> : null}
       {desk && !(linked && sharedHere) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
@@ -546,6 +546,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
           {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} tolerance={w.tolerance} phone /> : null}
           <TableLinks line={d} disp={disp} split={split} no9c={!!w.ctx.no9c} phone />
           {canWrite && !split ? <OtherSideHint line={d} disp={disp} phone /> : null}
+          {canWrite ? <AnswersTooNote line={d} phone /> : null}
           {d.bvp.problem && d.requiresReason && (!!d.justification?.text || (!disp && !split)) ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
         </div>
       ) : null}

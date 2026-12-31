@@ -3194,9 +3194,10 @@ function movedSince(d: DiffLine, tolerance: number): boolean {
 /** The one definition of a difference line's status, shared by the screen and the exports. */
 export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKind; label: string } {
   const text = d.justification?.text?.trim() ?? '';
+  if (d.shared?.waits) return { kind: 'info', label: 'Asked once, at its source' };
   // The remark of the same money elsewhere: the line is explained, and says so. A line others already closed keeps its own words.
   if (d.shared?.closes && !d.open && !d.bvp?.covered && !d.bvp?.askedOn) {
-    return { kind: 'justified', label: d.shared.other ? BVP_LABEL[d.shared.other === 'row' ? 'wrong_row' : 'timing'] : 'Same remark' };
+    return { kind: 'justified', label: d.shared.other ? BVP_LABEL[d.shared.other === 'row' ? 'wrong_row' : 'timing'] : d.shared.partial ? 'Same remark + own' : 'Same remark' };
   }
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
   if (d.blanks && d.open) return { kind: 'open', label: 'Fill the blanks' };

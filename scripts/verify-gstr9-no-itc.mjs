@@ -71,7 +71,7 @@ for (const table of ['6C', '6D', '6F', 'none']) {
   const w = run(make({ kept: 500 }));
   is('ITC kept: 7J', w.g9.t7J.c, 500);
   is('ITC kept: 7J vs books asks', line(w, 'itc.books').open, true);
-  is('ITC kept: 12F asks', line(w, 'gstr9c.12F').open, true);
+  is('ITC kept: 12F waits for 7J vs books', line(w, 'gstr9c.12F').shared?.sources.map((s) => s.key).join(), 'itc.books');
 }
 {
   const d = make();
@@ -87,7 +87,7 @@ for (const table of ['6C', '6D', '6F', 'none']) {
   const w = run(make(), { noItcLegacy: true });
   is('locked before: figures stay', w.gstr9c.t12.F.c, -16000);
   is('locked before: 12F is no longer silent', line(w, 'gstr9c.12F').open, true);
-  is('locked before: 14T is no longer silent', line(w, 'gstr9c.14T').open, true);
+  is('locked before: 14T is no longer silent', line(w, 'gstr9c.14T').requiresReason && line(w, 'gstr9c.14T').shared?.sources.map((s) => s.key).join(), 'gstr9c.12F');
   is('locked before: books side still shown only', line(w, 'itc.books').informational, true);
 }
 {
