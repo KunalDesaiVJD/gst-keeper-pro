@@ -58,6 +58,36 @@ function workList(rows: VendorRow[], level: Exclude<Conclusion, 'Cleared'>, titl
   return { items: items.length ? items : [null], name: level, title, headers, rows: out, rowKinds: kinds, rowTones: tones, toneColumn: 0, columnWidths: [30, 17, 62, 16, 62, 34, 34], freezeColumns: 2, notes, pdfColumns: [0, 1, 2, 3, 4], pdf };
 }
 
+export const ENDED_SHEET = 'Cancelled and suspended';
+/**
+ * Every vendor whose registration is cancelled or suspended, whatever its
+ * conclusion: one with purchases only before the date is Cleared, and would
+ * otherwise stand nowhere a person looks for it.
+ */
+function endedSheet(rows: VendorRow[]): ReportSheet {
+  const xs = rows.filter((r) => r.ended).sort((a, b) => (b.ended!.after?.tax ?? 0) - (a.ended!.after?.tax ?? 0) || b.itc - a.itc || a.name.localeCompare(b.name));
+  const unknown = rows.filter((r) => r.regState === 'unknown').length;
+  const hit = (r: VendorRow) => (r.ended!.after?.tax ?? 0) >= 1;
+  return {
+    name: ENDED_SHEET, title: 'Cancelled and suspended vendors: every one, whether or not ITC turns on it',
+    headers: ['Vendor Name', 'GSTIN', 'Status', 'With Effect From', 'ITC for the Year', 'Last Purchase of the Year', 'Documents On / After It', 'Tax On / After It', 'What It Means', 'What to Do', 'Reason on the Portal', 'Source'],
+    rows: xs.length ? xs.map((r) => {
+      const e = r.ended!;
+      const f = r.findings.find((x) => FINDINGS[x.code].check === 'Registration');
+      const said = r.checks.find((c) => c.name === 'Registration')?.text ?? '';
+      return [r.name, r.gstin, e.status, e.from ? dmy(e.from) : 'Not shown', r.itc, e.lastDoc ? dmy(e.lastDoc) : 'None', e.after?.count ?? '—', e.after?.tax ?? '—',
+        `${said.charAt(0).toUpperCase()}${said.slice(1)}`, f && f.level !== 'Monitor' ? f.action : 'Nothing for this year. Book no new purchase with tax from this GSTIN', e.reason ?? '—', e.source];
+    }) : [['No vendor of the year is known to be cancelled or suspended.', ...Array(11).fill('')]],
+    rowKinds: xs.length ? xs.map(() => 'data') : ['section'],
+    rowTones: xs.length ? xs.map((r) => (hit(r) ? 'bad' : r.ended!.from ? 'info' : 'warn')) : [null],
+    toneColumn: 2, freezeColumns: 2, columnWidths: [30, 17, 26, 16, 16, 18, 12, 16, 60, 54, 30, 44], pdf: true,
+    notes: [
+      'ITC on invoices dated before the cancellation or suspension stands, so such a vendor may be Cleared or stand elsewhere for another point; it is still listed here.',
+      ...(unknown ? [`${nVendors(unknown)} ${unknown === 1 ? 'is' : 'are'} not looked up on the portal and ${unknown === 1 ? 'carries' : 'carry'} no cancellation date in GSTR-2A, so ${unknown === 1 ? "its" : "their"} status is not known (GSTR-2A does not show a suspension). Pull looks them up on the portal.`] : []),
+    ],
+  };
+}
+
 const ANSWERS_SHEET = 'Answers';
 /** What the team answered: who, when, on what ITC, and whether it still holds. Null when nothing was answered. */
 function answersSheet(res: VendorRiskResult): (ReportSheet & { items: (VendorAnswerItem | null)[] }) | null {
@@ -209,6 +239,7 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
     workList(rows, 'Act now', 'Act now: the evidence is in hand', ['The step and the amount are named on each row. The amount is the ITC involved, not what was claimed or already reversed: compare it with the GSTR-3B first.'], 'Nothing to act on now.', true),
     workList(rows, 'Your decision', 'Your decision: one question each, grouped by question', ['The app looked for the answer in everything it holds (2A, 2B, Import 2B, the books, later months, the portal lookup) and could not settle these. A vendor can stand under more than one question.'], 'No question is left for you.', true),
     workList(rows, 'Pull needed', 'Pull needed: data the app can fetch', ['Run Pull on this report. This is missing data, not a finding against the vendor, and nothing has to be asked of anyone.'], 'No data has to be pulled.', false),
+    endedSheet(rows),
     ...(given ? [given] : []),
     documentsSheet(rows),
     checksSheet(rows),
@@ -240,6 +271,12 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       ? `${todo} of ${rows.length} vendors need a person: ${counts['Act now']} to act on now (ITC ${rupees(question('Act now'))}), ${counts['Your decision']} with one question left (ITC ${rupees(question('Your decision'))}). The other ${rows.length - todo} need nothing from you${counts['Pull needed'] ? ` (${counts['Pull needed']} need a Pull)` : ''}.${settledBy ? ` ${nVendors(settledBy)} ${settledBy === 1 ? 'stands' : 'stand'} on an answer your team gave (Answers).` : ''}`
       : `None of the ${rows.length} vendors needs a person${counts['Pull needed'] ? `; ${counts['Pull needed']} need a Pull` : ''}.`,
   });
+  const ended = rows.filter((r) => r.ended);
+  const endedHit = ended.filter((r) => r.ended!.after && r.ended!.after.tax >= 1);
+  if (ended.length) alerts.push({
+    tone: endedHit.length ? 'warn' : 'info',
+    text: `${nVendors(ended.length)} ${ended.length === 1 ? 'is' : 'are'} cancelled or suspended: ${endedHit.length} with invoices dated on or after it (tax ${rupees(r2(endedHit.reduce((s, r) => s + r.ended!.after!.tax, 0)))}). All are listed under ${ENDED_SHEET}.`,
+  });
   if (run && RUN_BAD.includes(run.shown)) alerts.push({ tone: 'bad', text: `Latest vendor lookup ${run.shown}. ${run.words}` });
   if (res.pullGstins.length) alerts.push({ tone: 'info', text: `A Pull (Search Taxpayer) of ${res.pullGstins.length} GSTIN${res.pullGstins.length === 1 ? '' : 's'} would settle the points still open for want of data. Pull only what is needed asks just those.` });
   if (cov.months2A.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2A not pulled for ${months(cov.months2A.missing)}: vendors' filing and cancellation dates come from it. Pull fetches it first.` });
@@ -261,6 +298,7 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
     kpis: [
       { label: 'Vendor GSTINs', value: rows.length, note: inr(itcOf(rows)) },
       ...CONCLUSION_ORDER.map((c) => ({ label: c, value: counts[c], tone: counts[c] || c === 'Cleared' ? TONE[c] : 'good' as RowTone, note: inr(c === 'Cleared' ? itcOf(at(c)) : question(c)) })),
+      { label: 'Cancelled, susp.', value: ended.length, tone: endedHit.length ? 'warn' : 'info', note: inr(itcOf(ended)) },
       { label: 'Registration known', value: `${cov.regStatus} of ${cov.vendors}`, tone: tone(cov.regStatus, cov.vendors), note: 'portal lookup or sheet' },
       { label: 'Filing data', value: `${cov.filing} of ${cov.vendors}`, tone: tone(cov.filing, cov.vendors), note: 'portal or GSTR-2A' },
       { label: 'GSTR-2A months', value: `${cov.months2A.pulled.length} of ${cov.months2A.due.length}`, tone: tone(cov.months2A.pulled.length, cov.months2A.due.length) },

@@ -220,6 +220,17 @@ export interface DocToCheck { code: FindingCode; level: Conclusion; number: stri
 
 export type YesNo = 'Yes' | 'No' | 'Not known yet';
 
+export interface EndedRegistration {
+  status: string;
+  /** ISO date; null: not shown. */
+  from: string | null;
+  reason: string | null;
+  source: string;
+  lastDoc: string | null;
+  /** Documents dated on or after it, and their net tax; null without the date. */
+  after: { count: number; tax: number } | null;
+}
+
 export interface VendorRow {
   gstin: string;
   name: string;
@@ -231,6 +242,8 @@ export interface VendorRow {
   inQuestion: number;
   check: GstinCheck;
   regState: 'active' | 'cancelled' | 'suspended' | 'other' | 'not_found' | 'unknown';
+  /** Cancelled or suspended vendors: the status in the portal's words, its date, and the purchases on either side of it. */
+  ended: EndedRegistration | null;
   composition: YesNo;
   einvApplicable: YesNo;
   /** The e-invoice eligibility and ITC risk assessment (einvoice.ts). */
@@ -822,6 +835,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
 
     // ── 2. Registration ─────────────────────────────────────────────────────
     let regState: VendorRow['regState'] = 'unknown';
+    let ended: EndedRegistration | null = null;
     const cancelled2A = b.in2A.map((d) => d.supplierCancelledFrom).filter((d): d is string => !!d).sort()[0] ?? null;
     const cancelled2AFrom = cancelled2A ? b.in2A.find((d) => d.supplierCancelledFrom === cancelled2A)?.statementPeriod ?? null : null;
     const twoAOn = b.in2A.map((d) => pulledAt2A.get(d.statementPeriod)).filter((d): d is string => !!d).sort().pop() ?? null;
@@ -838,6 +852,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
         const word = regState === 'cancelled' ? 'Cancelled' : 'Suspended';
         const after = effective ? datedDocs.filter((d) => d.date >= effective) : [];
         const net = r2(after.reduce((s, d) => s + d.tax, 0));
+        ended = { status: st || 'Cancelled', from: effective, reason: lk?.cancelReason || null, source: regSrc, lastDoc, after: effective ? { count: after.length, tax: net } : null };
         const filedAfter = effective ? docs.map((d) => d.supplierFiledOn).filter((d): d is string => !!d && d > effective).sort().pop() ?? null : null;
         if (!effective) {
           add('STATUS_OTHER', itc >= MATERIAL_FLOOR ? 'Pull needed' : 'Monitor', `${word}, and the effective date was not shown`, 'Pull the vendor again; the date decides which invoices are touched', regSrc, itc);
@@ -1229,7 +1244,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       Conclusion: conclusion,
       'ITC for the Year': itc,
       'ITC in Question': conclusion === 'Cleared' ? 0 : inQuestion,
-      'What Was Found': ordered.length ? ordered.map((f) => `${ordered.length > 1 && f.level !== conclusion ? `(${f.level}) ` : ''}${FINDINGS[f.code].label}: ${f.detail}`).join('. ') : 'Nothing against this vendor',
+      'What Was Found': ordered.length ? ordered.map((f) => `${ordered.length > 1 && f.level !== conclusion ? `(${f.level}) ` : ''}${FINDINGS[f.code].label}: ${f.detail}`).join('. ') : ended?.from ? `${ended.status} from ${dmy(ended.from)}; no ITC of the year turns on it` : 'Nothing against this vendor',
       'What to Do': actions.length ? actions.map((a, i) => (actions.length > 1 ? `${i + 1}. ${a}.` : a)).join(' ') : 'Nothing',
       'What the Checks Settled': settledText ? cap(settledText) : '—',
       State: check.state ? `${check.stateCode} ${check.state}` : check.stateCode || '—',
@@ -1270,7 +1285,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       irp: irp.state !== 'not_retrieved',
     };
     rows.push({
-      gstin: b.gstin, name, conclusion, findings: ordered, checks, toCheck, inQuestion: conclusion === 'Cleared' ? 0 : inQuestion, check, regState, composition, einvApplicable, einv, itc, lookedUp: !!lk,
+      gstin: b.gstin, name, conclusion, findings: ordered, checks, toCheck, inQuestion: conclusion === 'Cleared' ? 0 : inQuestion, check, regState, ended, composition, einvApplicable, einv, itc, lookedUp: !!lk,
       lookupSource: lk ? (fromUpload ? 'upload' : 'portal') : null, lookupFailed, cover, cells,
     });
   }
@@ -1285,6 +1300,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   };
   const line = (label: string, codes: FindingCode[], note: string): SummaryLine => { const h = withFinding(codes); return { label, count: h.count, itc: h.tax, note }; };
   const summary: SummaryLine[] = [
+    { label: 'Cancelled or suspended vendors, all', count: rows.filter((r) => r.ended).length, itc: null, note: 'Listed one by one under Cancelled and suspended, whether or not any ITC turns on it' },
     line('Invoices after cancellation or in a suspension', ['CANCELLED_AFTER', 'SUSPENDED_INVOICES'], 'Judged on each invoice date, net of credit notes'),
     line("Vendor's GSTR-3B not filed (rule 37A)", ['RULE_37A_DUE', 'GSTR3B_PENDING', 'RULE_37A_REVERSAL'], "A quarterly filer is read by the quarter's return"),
     line('GSTR-3B not visible in the data held', ['FILING_UNSEEN'], "Settled by the vendor's filing table (Pull)"),
