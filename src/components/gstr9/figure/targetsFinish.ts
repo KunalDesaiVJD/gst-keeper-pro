@@ -10,6 +10,7 @@ import type { FigTarget } from '@/lib/gstr9/figureLinks';
 import { diffTabParams, stepMeta } from '../overview/steps';
 import { dutiesLye, dutiesSuspended, itc6A1, itcWorking, portal3bTotal, portalItc } from '../gstr9form/sourceTargets';
 import { gstr9T10or11, gstr9T4N, itcNextYear } from '../gstr9form/sourceTargets2';
+import { T13_IMPORT_KEY } from '@/lib/gstr9/table8Imports';
 import { c9Row, rule42Final } from '../gstr9c/sourceTargets';
 
 type Head = 't' | 'i' | 'c' | 's' | 'x';
@@ -279,6 +280,7 @@ export const diffTarget = (d: Pick<DiffLine, 'key' | 'step'>): FigTarget => {
   if (k === 'itc.r43Net') return at('Rule 43 by tax period', 'footer:total', { itctab: 'rule42' });
   if (k.startsWith('itc.r4')) return { ...tabOnly, tab: { itctab: 'rule42' } };
   if (k === 'itc.6J') return at('GSTR 9-INPUT: ITC working for GSTR-9', '6J');
+  if (k === T13_IMPORT_KEY) return at('Import of goods in Table 13', 'h1', { itctab: 'next' });
   if (k === 'itc.books') return at('GSTR 9-INPUT: ITC working for GSTR-9', 'res');
   if (k === 'dto.pl') return at('Output tax by month', 'footer:plDiff');
   if (k === 'dti.lye') return at('Last year effect', 'lye');

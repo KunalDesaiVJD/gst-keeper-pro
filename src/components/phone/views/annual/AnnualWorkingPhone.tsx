@@ -28,6 +28,7 @@ import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
+import { typedAmount, useT13Import } from '@/components/gstr9/reco/useT13Import';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
@@ -318,6 +319,42 @@ const ItcAnswerPhone: React.FC = () => {
   );
 };
 
+// ── ITC: how much of Table 13 is import of goods (as the desktop's card, docs §76) ──
+const T13ImportPhone: React.FC = () => {
+  const { m, asked, problem, readOnly, saveAll, saveNone, save } = useT13Import();
+  const [part, setPart] = useState('');
+  useEffect(() => { setPart(m.h1.i ? String(m.h1.i) : ''); }, [m.h1.i]);
+  if (!asked) return null;
+  const amount = typedAmount(part);
+  const given = Math.abs(m.h1.i) > 0.004 || Math.abs(m.h1.x) > 0.004;
+  return (
+    <section className="flex flex-col gap-2.5 rounded-2xl border border-border/60 bg-card px-4 py-3.5">
+      <h2 className="text-[15px] font-semibold">Table 13: how much of it is import of goods?</h2>
+      <p className="text-[13px] text-muted-foreground">Import IGST claimed next year goes to 8G and 8H1, never to 8C.</p>
+      <KeyValueCard rows={[
+        { label: 'IGST and cess in Table 13', value: inr(m.t13.i + m.t13.x), numeric: true },
+        { label: 'Import of goods (8H1)', value: inr(m.h1.i + m.h1.x), numeric: true },
+        { label: 'The rest, for 8C', value: inr(m.rest.i + m.rest.x), numeric: true },
+        { label: 'Answer', value: <ToneBadge tone={problem ? 'bad' : 'ok'}>{problem ? (m.kept ? 'To look at' : 'Needed') : given ? 'Import part given' : m.none ? 'None of it is import' : 'No sign of imports'}</ToneBadge> },
+      ]} />
+      {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+      {!readOnly ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={saveAll} className="min-h-[48px] rounded-xl border border-border bg-card px-3 text-[15px] font-medium">All is import</button>
+            <button type="button" onClick={saveNone} className="min-h-[48px] rounded-xl border border-border bg-card px-3 text-[15px] font-medium">None is import</button>
+          </div>
+          <label className="text-[13px] text-muted-foreground">Or a part: import IGST
+            <input inputMode="decimal" value={part} onChange={(e) => setPart(e.target.value)} className="mt-1 h-12 w-full rounded-xl border border-border bg-card px-3 text-right text-base tabular-nums text-foreground" />
+          </label>
+          <button type="button" disabled={amount === null || amount === m.h1.i} onClick={() => { if (amount !== null) save({ i: amount, x: m.h1.x }); }}
+            className="h-12 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save part</button>
+        </>
+      ) : null}
+    </section>
+  );
+};
+
 // ── Duties & Taxes: the carpet area split (builder on Partial ITC only) ──
 const CarpetSplitPhone: React.FC = () => {
   const { workings: w } = useWorkspace();
@@ -376,7 +413,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
       {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
-      {step === 'itc' ? <><ItcPlainPhone /><AnnualReversalPhone /><ItcAnswerPhone /></> : null}
+      {step === 'itc' ? <><ItcPlainPhone /><AnnualReversalPhone /><ItcAnswerPhone /><T13ImportPhone /></> : null}
       {step === 'rcm' && w.rcm.partASource !== 'none' ? (
         <KeyValueCard rows={[
           { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },

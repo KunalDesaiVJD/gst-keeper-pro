@@ -28,6 +28,7 @@ import WriteOffCard from '../reco/WriteOffCard';
 import ItcAnswerCard from '../reco/ItcAnswerCard';
 import ItcPlainCard from '../reco/ItcPlainCard';
 import { useFullItcWorking } from '../reco/useFullItcWorking';
+import { T13ImportNotice, T13ImportPart } from '../reco/T13ImportPart';
 import { isItcStop } from '@/lib/gstr9/itcStop';
 import { itcPlain } from '@/lib/gstr9/itcPlain';
 import { FigLink, type FigTarget } from '../figure/FigLink';
@@ -679,7 +680,7 @@ const NextYearCard: React.FC = () => {
       }
     >
       <Note tone="position">
-        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, and answered Yes (it is the ITC not claimed this year) or No, with a remark. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
+        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, and answered Yes (it is the ITC not claimed this year) or No, with a remark. Table 13 holds import of goods too, but 8C never does: 8C is Table 13 less the import part below, which goes to 8G and 8H1. The sheet took Table 13 − Table 12.
       </Note>
       <SheetGrid<NextYearRow>
         label="GSTR-9 Tables 12 and 13"
@@ -694,10 +695,10 @@ const NextYearCard: React.FC = () => {
             key: '8C',
             label: '8C',
             tone: 'total',
-            // 8C typed on the GSTR-9 step opens it there; otherwise it is Table 13 just above.
+            // 8C typed on the GSTR-9 step opens it there; otherwise it is Table 13 just above, less import of goods (8H1).
             cells:
               docs.gstr9.t8C == null
-                ? { label: 'ITC availed next year (Table 13)', i: workings.g9.t8.C.i, c: workings.g9.t8.C.c, s: workings.g9.t8.C.s, x: workings.g9.t8.C.x }
+                ? { label: 'ITC availed next year (Table 13 less import of goods)', i: workings.g9.t8.C.i, c: workings.g9.t8.C.c, s: workings.g9.t8.C.s, x: workings.g9.t8.C.x }
                 : {
                     label: 'ITC availed next year (typed on GSTR-9)',
                     ...Object.fromEntries((['i', 'c', 's', 'x'] as const).map((h) => [h, <FigLink key={h} to={gstr9Row('8', '8C', h)}>{fmtMoney(workings.g9.t8.C[h])}</FigLink>])),
@@ -729,6 +730,7 @@ const ItcRecoStep: React.FC = () => {
     <div className="space-y-3">
       <OpenDifferences step="itc" />
       <BridgeHints tab="itc" />
+      <T13ImportNotice />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="ITC reco" value={tab}>
           <StepTab value="working" title="Tables 6 and 7 tied to 6A2 and the books; 6A1 and the typed Table 6 rows (6G, 6K, 6L, 6M)">
@@ -775,6 +777,7 @@ const ItcRecoStep: React.FC = () => {
         <TabsContent value="next" className="mt-0 space-y-3">
           <ItcAnswerCard />
           <NextYearCard />
+          <T13ImportPart />
           <Table8Entries />
         </TabsContent>
         {!workings.ctx.no9c && (

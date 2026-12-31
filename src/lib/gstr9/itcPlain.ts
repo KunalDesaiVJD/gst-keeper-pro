@@ -5,6 +5,7 @@
 import { booksReversalLabel } from './noItcBuilder';
 import type { DiffLine, Workings } from './engine';
 import { isItcStop } from './itcStop';
+import { T13_IMPORT_KEY } from './table8Imports';
 import { partDiffs, yearAnswerOnBooks } from './bvpRule';
 import type { BvpDisposition, Tax, ValTax } from './types';
 
@@ -46,6 +47,7 @@ export interface ItcPlain {
 const STOP_WORDS: Record<string, string> = {
   'itc.books': 'Say why the books and the GSTR-3B differ',
   'itc.t13': 'Table 13 is more than the ITC left unclaimed: answer the question below',
+  [T13_IMPORT_KEY]: 'Say how much of Table 13 is import of goods (ITC reco › Tables 8, 12 & 13)',
   'itc.6J': 'Table 6 does not add up to the GSTR-3B: see the full working',
   'itc.7e4b1': 'Reversals in GSTR-9 Table 7 and in the GSTR-3Bs differ',
   'purchases.dt': 'ITC on the Purchases step and on Duties & Taxes differ',

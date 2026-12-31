@@ -72,6 +72,7 @@ import { carpetBooksReversal, carpetCgByMonth, carpetRatioOn, computeCarpetYear,
 import { periodOf as periodOfMonth } from './rule42';
 import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuYear } from './buReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
+import { t13Import, t13ImportProblem, T13_IMPORT_KEY, t8CFrom, type T13Import } from './table8Imports';
 import { fillTable8Lapsed, type T8Lapsed } from './table8Lapsed';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
@@ -595,6 +596,8 @@ export interface Workings {
     addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
+    /** The import of goods in Table 13, kept out of 8C (table8Imports.ts, docs §76). */
+    t13Import: T13Import;
     /** The ITC that lapsed and what of it 8E / 8F took (table8Lapsed.ts, docs §75); absent = nothing lapsed. */
     t8Lapsed?: T8Lapsed;
     /** 8G when not typed: 8H + 8H1. */
@@ -1687,9 +1690,11 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const t8BSixBOnly = t8bSixBOnlyForm(ctx.financialYear);
   const t6B = addT(t6.B_ip, t6.B_cg, t6.B_is);
   t8.B = t8BSixBOnly ? t6B : addT(t6B, t6.H);
-  // POSITION: 8C is the ITC of this year's purchases availed next year, i.e. Table 13 (less imports and
-  // RCM, which 8C leaves out: type 8C for that). The sheet nets Table 12 (G83 = G111 − G110), a reversal.
-  const t8CDefault = t13;
+  // POSITION: 8C is the ITC of this year's purchases availed next year, i.e. Table 13 less its import of goods, which
+  // the form puts in 8H1 and 8G (31 Dec 2026, table8Imports.ts). RCM paid next year is not in Table 13 at all (§33).
+  // The sheet nets Table 12 (G83 = G111 − G110), a reversal.
+  t8.H1 = tin(G.t8H1);
+  const t8CDefault = t8CFrom(t13, t8.H1);
   t8.C = G.t8C === null || G.t8C === undefined ? t8CDefault : tin(G.t8C);
   t8.D = subT(t8.A, t8.B, t8.C);
   t8.E = tin(G.t8E);
@@ -1698,13 +1703,13 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // blank it is 8H + 8H1, so nothing lapses (the sheet: 8G = 8H = 6E inputs, so a typed 8H1 was a negative lapse).
   const t6E = addT(t6.E_ip, t6.E_cg);
   t8.H = tax(t6E.i, 0, 0, t6E.x);
-  t8.H1 = tin(G.t8H1);
   const t8GDefault = addT(t8.H, tax(t8.H1.i, 0, 0, t8.H1.x));
   t8.G = G.t8G === null || G.t8G === undefined ? t8GDefault : tax(tin(G.t8G).i, 0, 0, tin(G.t8G).x);
   t8.I = subT(t8.G, t8.H, t8.H1);
   t8.J = t8.I;
   t8.K = addT(t8.E, t8.F, t8.J);
   const t8Unsplit = subT(t8.D, t8.E, t8.F);
+  const importIn13 = t13Import(docs, t13, t8, tol, !!ctx.t8ImportLegacy);
   const t5PG = num(T5P.zero_rtd) + num(T5P.sez) + num(T5P.rchrg) + num(T5P.ecom_14) + num(T5P.exmt) + num(T5P.nil) + num(T5P.non_gst);
   const t5PL = num(T5P.dr_nt) + num(T5P.amd_pos) - num(T5P.cr_nt) - num(T5P.amd_neg);
   const t5PortalTotals = { G: t5PG, L: t5PL, M: t5PG + t5PL };
@@ -2692,6 +2697,15 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       });
     }
   }
+  // Import of goods in Table 13 never sits in 8C (31 Dec 2026): how much of it is import is said, never assumed.
+  const importProblem = ctx.noItcBuilder || importIn13.kept ? null : t13ImportProblem(importIn13);
+  if (importProblem) {
+    const m = importIn13;
+    push(T13_IMPORT_KEY, 'itc', m.unanswered ? 'Table 13: how much of the IGST is import of goods (8H1), not 8C' : '8C and 8H1 against Table 13: import of goods counted twice',
+      withT(0, m.unanswered ? tax(m.t13.i, 0, 0, m.t13.x) : tax(m.over!.i, 0, 0, m.over!.x)), val(), {
+        direction: m.unanswered ? 'To be split' : 'Above Table 13', aLabel: m.unanswered ? 'Table 13, IGST and cess' : '8C + 8H1 above Table 13', bLabel: 'Nil', mustTie: importProblem,
+      });
+  }
   // 4B(1) of the GSTR-3Bs against what GSTR-9 says it held (7A2, Rule 42 / 43 as reversed, 7E): equal unless
   // 7E (or 7A2 / 7C / 7D above 4B(1)) was typed.
   const t7In4B1 = addT(t7.A2, r42In4B1, r43In4B1, t7.E);
@@ -3157,7 +3171,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax, leftOut: pyLeftOut }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax, leftOut: pyLeftOut }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault, t13Import: importIn13,
       t6, t6A1Own: t6A1, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: sumMonths(byMonth((m) => filed.months[m].itc4b1)), t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: T14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
@@ -3306,7 +3320,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   if (d.open && d.mustTie) {
     // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
     const g9 = d.key.startsWith('gstr9c.g9filed.');
-    return { kind: 'open', label: !g9 ? (d.key.startsWith('gstr9c.') ? 'Must match GSTR-9' : 'Must tie') : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
+    return { kind: 'open', label: d.key === T13_IMPORT_KEY ? 'Answer needed' : !g9 ? (d.key.startsWith('gstr9c.') ? 'Must match GSTR-9' : 'Must tie') : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
   }
   if (d.optional && !d.open) {
     // A month whose year's total asks (yearTotal.ts): a reason here counts only while it holds.

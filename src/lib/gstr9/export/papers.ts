@@ -12,6 +12,7 @@
 // Only a figure the working takes over unchanged, or totals from, links; a
 // figure typed on the GSTR-9 / 9C step itself, or added up on the form, does not.
 
+import { t13ImportProblem } from '../table8Imports';
 import { noItcRule, rcmWithoutItc } from '../noItcBuilder';
 import { paperStatus } from '../filingLock';
 import { KIND_META, amountText, effectOutOfDate } from '../remarkEffects';
@@ -1409,7 +1410,11 @@ function gstr9Input(c: Ctx): WorkingPaper {
     vrow('data', '   of which: not reversed — DRC-03 (Annexure-3 row 3) unless a books error', null, I.gapNotReversed);
   }
   vrow('data', 'ITC IN THE BOOKS NOT CLAIMED THIS YEAR (BOOK - 7J, WHERE POSITIVE)', null, I.t13Suggested);
-  vrow('data', '   Claimed in the next FY (TABLE 13; 8C follows it unless typed)', null, w.g9.t13, w.diffs.some((d) => d.key === 'itc.t13') ? just('itc.t13') : '', 'typed').at('C2.t13');
+  vrow('data', '   Claimed in the next FY (TABLE 13; 8C takes it less import of goods, unless typed)', null, w.g9.t13, w.diffs.some((d) => d.key === 'itc.t13') ? just('itc.t13') : '', 'typed').at('C2.t13');
+  const imp = w.g9.t13Import;
+  if (nz(w.g9.t8.H1) || imp.none || t13ImportProblem(imp)) {
+    vrow('data', '      of which import of goods (8H1 and 8G, never 8C)', null, w.g9.t8.H1, imp.none ? 'None of Table 13 is import of goods, as confirmed.' : t13ImportProblem(imp) ?? '', 'typed');
+  }
   return paper(c, {
     ref: 'C2', title: 'GSTR 9-INPUT — ITC working for GSTR-9', sheet: 'C2 GSTR 9-INPUT', phase: 'reconcile', master: 'GSTR 9-INPUT',
     source: 'Source: books ITC (B2 PL-INPUT, B4 D&T INPUT, B5 RCM) against GSTR-9 6A from the portal — GSTR 9-INPUT of MASTER_PMS',
@@ -1912,7 +1917,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
       case '8':
         if (!head) return undefined;
         if (code === 'A') return linkTo(c, head, 'B6.itc.t8A');
-        if (code === 'C') return unset(G.t8C) ? self('D1.10–13.13', head) : undefined;
+        if (code === 'C') return unset(G.t8C) && !nz(w.g9.t8.H1) ? self('D1.10–13.13', head) : undefined;
         if (code === 'H') return linkTo(c, head, 'C2.importGoods');
         return undefined;
       case '9': {

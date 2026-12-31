@@ -7,6 +7,7 @@
 // Table 13 is answered Yes or No, never "suggested": Yes = Table 13 is the whole ITC left unclaimed this year
 // (books − 7J), No = it is not, and the remark says why. One answer closes 7J vs books and Table 13 together.
 
+import { T13_IMPORT_KEY } from './table8Imports';
 import type { BvpDisposition, BvpSplitPart, Tax } from './types';
 
 /** Workings locked before this keep the earlier rule while locked. */
@@ -19,7 +20,7 @@ export function itcStopLegacyFor(period: { status?: string | null; locked_at?: s
 }
 
 /** The ITC lines that stop Mark prepared, Verify and Review & lock of every client while open. */
-export const ITC_STOP_KEYS: readonly string[] = ['itc.books', 'itc.t13', 'itc.6J', 'itc.7e4b1', 'purchases.dt', 'dti.year'];
+export const ITC_STOP_KEYS: readonly string[] = ['itc.books', 'itc.t13', 'itc.6J', 'itc.7e4b1', 'purchases.dt', 'dti.year', T13_IMPORT_KEY];
 export const isItcStop = (d: { key: string; open: boolean }): boolean => d.open && ITC_STOP_KEYS.includes(d.key);
 
 /** A remark that says something: "Rsvm" or "ITC lapsed" does not. */

@@ -80,7 +80,7 @@ export const KIND_META: Record<RemarkEffectKind, KindMeta> = {
     short: 'Table 13',
     target: 't13',
     withTaxable: false,
-    thisFy: 'Table 13 (and 8C, which follows it): ITC of this FY availed in next FY, up to the s.16(4) cut-off',
+    thisFy: 'Table 13 (and 8C, which follows it; import of goods goes to 8H1 and 8G, not 8C): ITC of this FY availed in next FY, up to the s.16(4) cut-off',
     nextFy: "Availed in next FY's GSTR-3B for this FY: next FY reports it in 6A1, not 6B; Annexure-4 clauses 8 and 13",
     family: 'itc',
   },
