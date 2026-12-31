@@ -5,9 +5,9 @@
 // IP and device. Every action is the desktop's own handler (SignInSecurityTab),
 // with the same confirm prompt and the same database function.
 import React, { useMemo, useState } from 'react';
-import { KeyRound, LogOut, AlertTriangle, Download, FileText } from 'lucide-react';
+import { KeyRound, LogOut, MonitorSmartphone, AlertTriangle, Download, FileText } from 'lucide-react';
 import { ActionSheet, ChipRow, EmptyState, KeyValueCard, ListGroup, ListRow, SkeletonList, type SheetGroup } from '@/components/phone';
-import { ACTIVITY_EVENT_LABEL, browserLabel, type ActivityRow, type SecurityOverviewRow } from '@/lib/authSession';
+import { ACTIVITY_EVENT_LABEL, browserLabel, liveSessionText, type ActivityRow, type SecurityOverviewRow } from '@/lib/authSession';
 import { Hint, Initials, SwitchRow, ToneWord, dateIst, whenIst } from './parts';
 import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
@@ -32,6 +32,9 @@ export interface SignInSecurityPhoneProps {
   onReset: (p: Person) => void;
   onEnd: (p: Person) => void;
   busy: string | null;
+  /** The duty set_signin_places, and the desktop's own handler. */
+  maySetPlaces: boolean;
+  onPlaces: (p: Person, max: number) => void;
   canExport: boolean;
   onExport: (kind: 'excel' | 'pdf') => void;
   /** Trusted devices and paired Helpers (the desktop's own cards). */
@@ -40,6 +43,7 @@ export interface SignInSecurityPhoneProps {
 
 export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
   const [open, setOpen] = useState<Person | null>(null);
+  const [placesFor, setPlacesFor] = useState<Person | null>(null);
   const [chip, setChip] = useState<'all' | 'failed'>('all');
 
   const needs = useMemo(() => p.people.filter((x) => Number(x.failed_24h || 0) > 0 || (!x.totp_enabled_at && !x.totp_pending)), [p.people]);
@@ -49,10 +53,7 @@ export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
 
   const sessionLine = (x: Person): string => {
     if (!x.session_started_at) return x.last_login_at ? `Not signed in · last ${whenIst(x.last_login_at)}` : 'Never signed in';
-    const n = Number(x.live_sessions || 0);
-    const cls = classWord(x.session_device_class);
-    const other = cls === 'Phone' ? 'desktop' : 'phone';
-    return n > 1 ? `${cls || 'Signed in'} and ${other} · ${whenIst(x.session_last_seen_at)}` : `${cls || 'Signed in'} · ${whenIst(x.session_last_seen_at)}`;
+    return `${liveSessionText(x) || 'Signed in'} · ${whenIst(x.session_last_seen_at)}`;
   };
 
   const groups: SheetGroup[] = open ? [{
@@ -65,12 +66,18 @@ export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
         onSelect: () => p.onReset(open),
       },
       {
-        key: 'end', label: Number(open.live_sessions || 0) > 1 ? 'End both sign-ins (phone and desktop)' : 'End sign-in', icon: <LogOut className="h-5 w-5" />,
+        key: 'end', label: Number(open.live_sessions || 0) > 1 ? `End all sign-ins (${liveSessionText(open)})` : 'End sign-in', icon: <LogOut className="h-5 w-5" />,
         destructive: true,
         disabled: !!p.busy || !open.session_started_at || open.user_id === p.selfId,
         hint: open.user_id === p.selfId ? 'Use Sign out for your own sign-in' : !open.session_started_at ? 'Not signed in now' : undefined,
         onSelect: () => p.onEnd(open),
       },
+      ...(p.maySetPlaces ? [{
+        key: 'places', label: 'Computers at a time', icon: <MonitorSmartphone className="h-5 w-5" />,
+        hint: `${Number(open.max_computers || 1)} now; the phone has its own place`,
+        disabled: !!p.busy,
+        onSelect: () => setPlacesFor(open),
+      }] : []),
     ],
   }] : [];
 
@@ -92,7 +99,7 @@ export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
         </ListGroup>
       ) : null}
 
-      <ListGroup label="Staff" aside={<span className="text-xs font-normal">One phone and one desktop each</span>}>
+      <ListGroup label="Staff" aside={<span className="text-xs font-normal">One phone and one desktop each, unless allowed more</span>}>
         {p.people.length === 0 ? <ListRow title="No staff found" /> : p.people.map((x) => (
           <ListRow key={x.user_id} onClick={() => setOpen(x)}
             leading={<Initials name={x.first_name} />}
@@ -146,15 +153,27 @@ export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
       </ListGroup>
 
       <section className="flex flex-col gap-3">{p.devices}</section>
-      <Hint>Times are IST. A sign-in on another phone ends only the older phone session; the desktop stays signed in.</Hint>
+      <Hint>Times are IST. A sign-in on another phone ends only the older phone session; computers stay signed in.</Hint>
 
       <ActionSheet open={!!open} onOpenChange={(o) => { if (!o) setOpen(null); }}
         title={open ? `${open.first_name} · ${LEVEL_LABEL[open.level] || open.level}` : ''}
         description={open ? [
           open.session_started_at ? `${classWord(open.session_device_class) || 'Signed in'} since ${whenIst(open.session_started_at)} · ${open.session_ip ?? ''} · ${browserLabel(open.session_user_agent)}` : 'Not signed in now',
-          Number(open.live_sessions || 0) > 1 ? `${open.live_sessions} sessions live (phone and desktop)` : '',
+          Number(open.live_sessions || 0) > 1 ? `Signed in on ${liveSessionText(open)}` : '',
         ].filter(Boolean).join('. ') : undefined}
         groups={groups} />
+      <ActionSheet open={!!placesFor} onOpenChange={(o) => { if (!o) setPlacesFor(null); }}
+        title={placesFor ? `Computers at a time · ${placesFor.first_name}` : ''}
+        description="When all are in use, a new sign-in ends the one used longest ago. The phone is not counted."
+        groups={placesFor ? [{
+          key: 'places',
+          items: [1, 2, 3, 4, 5].map((n) => ({
+            key: String(n), label: n === 1 ? '1 computer (the usual rule)' : `${n} computers`,
+            hint: n === Number(placesFor.max_computers || 1) ? 'Set now' : undefined,
+            disabled: !!p.busy || n === Number(placesFor.max_computers || 1),
+            onSelect: () => p.onPlaces(placesFor, n),
+          })),
+        }] : []} />
     </>
   );
 };

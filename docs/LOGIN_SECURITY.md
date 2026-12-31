@@ -20,7 +20,7 @@ app `src/lib/authSession.ts`, `src/contexts/AuthContext.tsx`, `src/pages/LoginPa
    time near now = another entry in the app (set-up: delete old entries, scan
    again). The reason is shown to the person and kept in the `totp_failed` detail.
 2. **One sign-in per person and device class** (since 19 Dec 2026, §10: one
-   phone and one desktop). A new sign-in ends the older one of the same class (`auth_sessions`,
+   phone and one desktop; more computers for a person given them, §12). A new sign-in ends the older one of the same class (`auth_sessions`,
    unique live row per person and class); the old browser hears it within a minute
    (`auth_session_status`, every minute and on focus) and says why.
    Ending sessions from User Management (`staff_end_sessions`) still works:
@@ -284,3 +284,28 @@ the desktop, with the password always available as the fallback.
   (`workbox.importScripts`). On iPhone notifications work only in the app
   added to the Home Screen (iOS 16.4 or later); the toggle says so. Signing
   out turns them off for that browser.
+
+## 12. More than one computer for a person (31 Dec 2026, `20261231170000`)
+
+The firm asked that one login stay signed in at three places. Every computer
+sign-in had been ending the one before it (Chrome, Edge and another browser on
+the same PC count as three computers).
+
+- **The rule for everyone stays** one phone and one computer. A person may be
+  given 1 to 5 computers at a time (`auth_session_places`, private; no row = 1).
+  The phone keeps its own single place and is never counted.
+- **Set in** Settings, User Control, Sign-in security: the computer icon on the
+  person's row (phone: tap the person, Computers at a time), through
+  `auth_set_signin_places`, by the duty `set_signin_places` (Firm Admin on day
+  one). Logged as `setting_changed`. A lower limit logs out the extra ones at
+  once, the one used longest ago first, never the sign-in that is doing it.
+- **When every place is taken** a new sign-in ends the one *seen* longest ago,
+  so a browser closed without signing out goes before one in use.
+- **Held by the database.** `auth_sessions.slot` (1 to 5) and the unique index
+  `auth_sessions_one_live_per_slot_uq` (it replaces
+  `auth_sessions_one_live_per_class_uq`); `auth_session_open` (service role
+  only) makes room and opens the session in one step under a lock per person.
+  `auth-session` 1.4.0 calls it, and works as before on a database without it.
+- Authenticator, trusted devices, idle lock (each browser its own) and the IP
+  log are unchanged. End sign-in and Log out everywhere end every place.
+- Tests: `supabase/tests/full_schema/test_97_signin_places.sql`.

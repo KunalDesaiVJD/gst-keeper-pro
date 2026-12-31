@@ -235,6 +235,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['allow_annual_filing_unlocked', 'annual', 'critical', 'Allow filing without the lock', 'module_annual_return', FA, "Let one client's GSTR-9 / 9C be filed before its working is reviewed and locked, with a reason, for 2 days; it is recorded and alerted"],
   // Reports: seeded by 20261231160000_vendor_risk_decisions.sql
   ['decide_vendor_risk', 'reports', 'sensitive', 'Decide on a vendor risk', 'module_reports', FA_GM, 'Record or take back the answer on a point of the Vendor GSTIN Risk Report (IRN seen, exempt, ITC reversed), so it is not asked again'],
+  // Sign-in security: seeded by 20261231170000_signin_places.sql
+  ['set_signin_places', 'security', 'critical', 'Set how many computers a person may use', null, FA, 'Let a person stay signed in on more than one computer at a time (User Control → Sign-in security)'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

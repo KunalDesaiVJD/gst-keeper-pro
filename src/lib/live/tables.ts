@@ -111,6 +111,7 @@ export const LIVE_TABLES = {
     'gst_team_members',
     'gst_team_clients',
     'password_reset_requests',
+    'auth_session_places',
   ],
   approvals: [
     'approval_requests',
