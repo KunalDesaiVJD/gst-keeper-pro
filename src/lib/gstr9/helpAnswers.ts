@@ -20,6 +20,7 @@ import { computeWorkings, MONTH_LABEL, rowTax, type DiffLine, type Workings } fr
 import { applyWrites, readPath, reworded, takenTwice, undoWrites, rs, type HelpFinding, type HelpFix, type HelpWrite } from './help';
 import type { Next3b } from './itcCase';
 import { itcAnswer, saysWhy } from './itcStop';
+import { importWords, T13_IMPORT_KEY, withT13Import } from './table8Imports';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, linkedReasonField, sameReason } from './linkedReasons';
 import { applyPortalImport, diffPortalImport } from './portalParser';
 import { clearFormulas, gstr3bIncoming } from './portalImport';
@@ -466,6 +467,22 @@ function table13Down(x: AnswerInput, d: DiffLine): HelpFix[] {
   }), ...fromPeople(x, d)];
 }
 
+/** Table 13 holds IGST and the client imports goods (docs §76): all of it import, or none. A part is typed on ITC reco. */
+function importAnswers(x: AnswerInput): HelpFix[] {
+  const m = x.workings.g9.t13Import;
+  if (!m.unanswered) return [];
+  const all = { i: Math.max(0, m.t13.i), x: Math.max(0, m.t13.x) };
+  return ([['import-all', all], ['import-none', null]] as const).flatMap(([id, amount]) => {
+    const to = withT13Import(x.docs.gstr9, amount, m.t13);
+    return figureFix(x, {
+      id, label: amount ? 'All of it is import: move it to 8G and 8H1' : 'None of it is import: keep it in 8C',
+      writes: [{ doc: 'gstr9', path: ['t8H1'], value: to.t8H1 }, { doc: 'gstr9', path: ['t8NoImport'], value: to.t8NoImport }],
+      shows: [{ label: '8H1, import of goods claimed next year', from: 'nil', to: amount ? importWords(amount) : 'nil, confirmed' }],
+      sure: amount ? 'All of this IGST is on bills of entry for goods. If only a part is, type it on ITC reco › Tables 8, 12 & 13.' : 'No bill of entry was claimed next year for this year.',
+    });
+  });
+}
+
 function belowNil(x: AnswerInput, table: 't12' | 't13'): HelpFix[] {
   const had = x.workings.g9[table];
   const to = Object.fromEntries(HEADS.map((h) => [h, Math.max(0, had[h])])) as unknown as Tax;
@@ -614,6 +631,7 @@ export function answersFor(x: AnswerInput, f: HelpFinding): HelpFix[] {
     if (/^(slip|swap|same)\./.test(f.id)) return monthFigures(x, f);
     if (/\.(rate|cs|export)\./.test(f.id)) return f.fixes.length ? [] : ledgerFigures(x, f);
     const d = f.lineKey ? x.workings.diffs.find((l) => l.key === f.lineKey) : undefined;
+    if (d?.key === T13_IMPORT_KEY) return importAnswers(x);
     if (!d || d.mustTie || !f.id.startsWith('line.')) return [];
     // Its reason stands; only the payment is missing (Payables).
     if (d.untied && !d.open) return setOffFixes(x);

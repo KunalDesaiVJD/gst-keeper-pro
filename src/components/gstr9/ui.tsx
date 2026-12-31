@@ -294,7 +294,7 @@ export const lastYearItcNote = (dti: { lastYearOff: Tax; lye: Tax; yearOnTotal: 
 };
 /** The GSTR-9 table a reason stands on, and where that figure goes on: Table 13 feeds 8C and 9C 12C (30 Dec 2026, docs §46). */
 const TABLE_OF: Partial<Record<BvpDisposition, { name: string; goes: string }>> = {
-  t13: { name: 'GSTR-9 Table 13', goes: 'Table 8C and GSTR-9C 12C take it from there' },
+  t13: { name: 'GSTR-9 Table 13', goes: 'Table 8C (import of goods: 8H1 and 8G) and GSTR-9C 12C take it from there' },
   t12: { name: 'GSTR-9 Table 12', goes: 'GSTR-9C 12C is Table 13 less it' },
 };
 /** What the reasons picked stand on in GSTR-9 / 9C, one line each, with what the table holds now. */
@@ -309,7 +309,7 @@ const tableLinks = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPar
     const heads = (['i', 'c', 's', 'x'] as const).filter((h) => held[h] > 0.004 || Math.abs(p.amount[h] ?? 0) > 0.004);
     if (!heads.length) return [];
     const on = (h: 'i' | 'c' | 's' | 'x') => itcPartShown(d.key, p.disposition, r[h], p.amount[h] ?? 0);
-    const goes = no9c ? (p.disposition === 't13' ? 'Table 8C takes it from there' : '') : t.goes;
+    const goes = no9c ? (p.disposition === 't13' ? 'Table 8C (import of goods: 8H1 and 8G) takes it from there' : '') : t.goes;
     return [{ key: p.disposition, differs: heads.some((h) => Math.abs(held[h] - on(h)) >= 1),
       text: `${t.name} holds ${heads.map((h) => `${SPLIT_HEAD[h]} ${fmtMoney(held[h])}`).join(', ')}${goes ? `. ${goes}.` : '.'}` }];
   });

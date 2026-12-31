@@ -634,7 +634,7 @@ export interface Gstr9ManualDoc {
     /** Further 7H lines staff add by hand. */
     otherExtra: OtherReversalRow[];
   };
-  /** 8C typed (the Table 13 ITC less imports and RCM, which 8C leaves out) — null = Table 13. */
+  /** 8C typed — null = Table 13 less the import of goods in 8H1 (table8Imports.ts). */
   t8C?: TaxIn | null;
   /** 8E / 8F: nil and not typed = the ITC that lapsed, as far as 8D holds it (table8Lapsed.ts). */
   t8E: TaxIn;
@@ -643,7 +643,10 @@ export interface Gstr9ManualDoc {
   t8Typed?: { E?: boolean; F?: boolean };
   /** 8G IGST (and cess) paid on imports as per the bills of entry — null = 8H + 8H1 (nothing lapses). */
   t8G: TaxIn | null;
+  /** IGST and cess of import of goods availed next year: the part of Table 13 that 8C leaves out (table8Imports.ts). */
   t8H1: TaxIn;
+  /** "None of Table 13 is import of goods": the IGST and cess it held when a person said so. */
+  t8NoImport?: { i: number; x: number } | null;
   /** Table 9 tax payable override per head — null = portal payable (or 4N tax when no portal figure). */
   t9Payable: Record<Table9Head, number | null>;
   t10: ValTax;
@@ -1206,6 +1209,8 @@ export interface WorkspaceContext {
   rcmPortalLegacy?: boolean;
   /** Verified or locked before T8_LAPSED_FROM (table8Lapsed.ts): 8E and 8F stay as typed, not filled from the lapsed ITC. */
   t8LapsedLegacy?: boolean;
+  /** Verified or locked before T8_IMPORT_FROM (table8Imports.ts): how much of Table 13 is import is pointed out, not asked. */
+  t8ImportLegacy?: boolean;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */
   c9Itc12Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */

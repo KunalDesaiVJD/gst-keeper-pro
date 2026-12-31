@@ -147,7 +147,7 @@ export const itc6A1 = (head: Head): FigTarget => ({
   label: 'ITC reco › 6A1',
 });
 
-/** 8C while not typed here: Table 13 (the 8C line under Tables 12 and 13). */
+/** 8C while not typed here: Table 13 less import of goods (the 8C line under Tables 12 and 13). */
 export const itc8C = (head: Head): FigTarget => ({
   step: 'itc',
   tab: { itctab: 'next' },

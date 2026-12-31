@@ -333,7 +333,8 @@ const SUPPLEMENT: Record<string, Sup> = {
       ['Books difference left', I.residual], ['Gap not reversed in Table 12: Payables', I.gapNotReversed],
     ] as Array<[string, Tax, string?]>).filter(([l, t]) => nz(t) || /^Table/.test(l)));
     taxTable(s, p, heads, 'Table 8: what is behind 8C and 8G', ([
-      ['8C typed', docs.gstr9.t8C ? w.g9.t8.C : null], ['8C as the working makes it', w.g9.t8CDefault], ['8G as the working makes it', w.g9.t8GDefault], ['8D not yet split into 8E and 8F', nz(w.g9.t8Unsplit) ? w.g9.t8Unsplit : null],
+      ['8C typed', docs.gstr9.t8C ? w.g9.t8.C : null], ['8C as the working makes it, Table 13 less import of goods', w.g9.t8CDefault], ['8H1, import of goods in Table 13', nz(w.g9.t8.H1) ? w.g9.t8.H1 : null],
+      ['Table 13 confirmed as holding no import of goods', docs.gstr9.t8NoImport ? { i: docs.gstr9.t8NoImport.i, c: 0, s: 0, x: docs.gstr9.t8NoImport.x } : null], ['8G as the working makes it', w.g9.t8GDefault], ['8D not yet split into 8E and 8F', nz(w.g9.t8Unsplit) ? w.g9.t8Unsplit : null],
       ['ITC that lapsed, on ITC reco', w.g9.t8Lapsed?.lapsed ?? null], [`Of it in 8${w.g9.t8Lapsed?.row ?? 'E'}, as far as 8D holds it`, w.g9.t8Lapsed?.inTable ?? null],
     ] as Array<[string, Tax | null]>));
     (['E', 'F'] as const).forEach((row) => { const said = t8LapsedNote(w, row); if (said) p.note(`8${row}: ${said}`); });

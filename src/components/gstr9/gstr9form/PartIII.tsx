@@ -28,6 +28,7 @@ import {
 import { rule42Final7C, rule43Year7D } from '../figure/targetsReco';
 import { useVariance } from './useVariance';
 import { t8bLabel } from '@/lib/gstr9/t8bRule';
+import { T13ImportNotice } from '../reco/T13ImportPart';
 import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote, t8RowTyped } from '@/lib/gstr9/table8Lapsed';
 import { StepNotice } from '../notices/StepNotices';
 
@@ -345,7 +346,7 @@ export const Table8: React.FC = () => {
       link: docs.gstr9.t8C == null ? itc8C : itcEntry8('8C'),
       note:
         docs.gstr9.t8C == null ? (
-          <RowSrc step="itc" src={<Src kind="computed" title="Not typed: Table 13 (ITC of this year availed next year). Type 8C on ITC reco › Table 8 entries to leave out imports and RCM." />} />
+          <RowSrc step="itc" src={<Src kind="computed" title="Not typed: Table 13 (ITC of this year availed next year) less the import of goods in 8H1." />} />
         ) : (
           typed
         ),
@@ -386,6 +387,7 @@ export const Table8: React.FC = () => {
       }
     >
       <NoItcBuilderNote />
+      <T13ImportNotice />
       {lastYear && (
         <StepNotice id="lye6a1" level="todo" short="Last year’s ITC is not in Table 6A1" action={<StepLink step="duties" tab={{ dutiestab: 'input' }}>Duties &amp; Taxes › Input</StepLink>}>
           {lastYearNotIn6A1Text(lastYear)}
@@ -396,7 +398,7 @@ export const Table8: React.FC = () => {
         {g.t8BSixBOnly
           ? '8B = 6(B) alone, as the portal fills it from FY 2024-25 (Notification 13/2025-CT); ITC reclaimed in 6(H) is not part of 8B, so it no longer lowers 8D.'
           : '8B = 6(B) + 6(H), the form of years before FY 2024-25.'}{' '}
-        8C is Table 13 unless typed (type it to leave out imports and RCM); the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
+        8C is Table 13 less its import of goods, which goes to 8G and 8H1, unless typed; the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
       </Note>
       <p className="text-[11px] text-muted-foreground">
         8C (when not Table 13), 8G and 8H1 are typed on <StepLink step="itc" tab={{ itctab: 'next' }}>ITC reco › Tables 8, 12 &amp; 13</StepLink>; 8E and 8F take the ITC that lapsed on ITC reco unless typed there.

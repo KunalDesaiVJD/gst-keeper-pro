@@ -108,7 +108,7 @@ const NoticeStep: React.FC = () => {
       ...override('prevYear8C', def.prev8C, 'From Annexure-4', 'Use Annexure-4'),
     },
     {
-      id: 'i3', no: '3', table: '8C', kind: 'computed', value: inw.r3, link: (h) => g9Row('8', '8C', h), hint: 'GSTR-9 8C: Table 13 (ITC of this year availed next year, set on the ITC reco step) unless typed on GSTR-9 › Table 8',
+      id: 'i3', no: '3', table: '8C', kind: 'computed', value: inw.r3, link: (h) => g9Row('8', '8C', h), hint: 'GSTR-9 8C: Table 13 (ITC of this year availed next year, set on the ITC reco step) less import of goods, unless typed on GSTR-9 › Table 8',
       label: 'ITC carried forward from the present FY to the subsequent FY (Table 8C of this GSTR-9)',
     },
     { id: 'i4', no: '4', table: '—', value: inw.r4, link: (h) => portal3bOther('itc4d', h), label: 'Ineligible ITC as per 4(D) of GSTR-3B', ...override('ineligible4D', def.ineligible4D, 'From as-filed 3B', 'Use as-filed 3B') },
