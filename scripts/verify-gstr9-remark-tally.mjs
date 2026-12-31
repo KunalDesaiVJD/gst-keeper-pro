@@ -47,6 +47,13 @@ const off = value(walk, 65400500.67);
 is('the same walk after the difference moves', [off?.status, off?.rows[0].left], ['differs', -100000.33]);
 const extra = value('Less: turnover after BU Rs.40,00,000\nAdd: portion not received Rs.35,60,000\nAdd: capital gain Rs.41,300\nAdd: cheque return Rs.81,00,000\nTotal : Rs.77,01,300.', 7660000);
 is('names the figure that does not belong', [extra?.status, /without 41,300\.00/.test(extra?.hint ?? '')], ['differs', true]);
+// One figure beside a head and one bare: the remark comes to both, and the extra one is named (31 Dec 2026).
+const two = 'CGST/SGST Rs. 3000 claimed in next FY and Rs. 5000.5 not claimed';
+const twoFig = tax(two, 0, -5000.5);
+is('a bare figure that is the difference is counted in what the remark says', [twoFig?.status, twoFig?.short, twoFig?.rows[0].said, /without 3,000\.00/.test(twoFig?.hint ?? '')], ['differs', 'Remark over by 3,000.00', 8000.5, true]);
+const c12 = { key: 'gstr9c.12F', diff: { t: 0, i: -40, c: -9000.5, s: -9000.5, x: 0 }, hasTax: true, hasTaxable: false, explained: { residual: { t: 0, i: 0, c: -5000.5, s: -5000.5, x: 0 } }, takenOff: { where: 'row 12C (claimed in the next FY)', amount: { t: 0, i: 0, c: 3000, s: 3000, x: 0 } }, justification: { text: two } };
+is('... already taken off in 12C: said', /^3,000\.00 is already taken off in row 12C/.test(T.tallyLine(c12, 10)?.hint ?? ''), true);
+is('... and without it the remark tallies', T.tallyLine(c12, 10, 'CGST Rs. 5,000.50 and SGST Rs. 5,000.50 not claimed')?.status, 'tallies');
 is('a stray 666', [value('Rs. 25,40,000 not yet received and Rs. 6,10,000 excess. Also, 666 Kasar Vatav', 3150000.33)?.short], ['Remark over by 665.67']);
 is('points that do not come to the total written', /points come to/.test(value('Add: sale Rs. 1,00,000\nAdd: rent Rs. 20,000\nTotal Rs. 1,50,000', 150000)?.hint ?? ''), true);
 is('remaining difference without an amount', value('Difference of Rs.3,45,600 due to interest income and remaining difference due to income of an earlier year', 2100000)?.status, 'partly');

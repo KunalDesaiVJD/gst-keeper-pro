@@ -263,6 +263,8 @@ export interface DiffLine {
    * writes in Table 13. Only `residual` is judged, justified or solved; `diff` stays the form's figure.
    */
   explained?: { text: string; residual: ValTax };
+  /** 12F only: ITC the form has already taken off on a row of its own (12C), so a remark on what is left must not name it. */
+  takenOff?: { where: string; amount: ValTax };
   /** requiresReason && (no justification || stale || remarkMissing); a mustTie line: any difference. */
   open: boolean;
   /**
@@ -2277,6 +2279,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       sayWhy?: boolean;
       /** The part of the difference the form itself makes, and the reason the working writes for it (12B in 12F). */
       explained?: { text: string; residual: ValTax };
+      /** ITC already taken off on a row of the form, not part of this difference (12C in 12F). */
+      takenOff?: { where: string; amount: ValTax };
       /** The portal checks this line for equality: open on any difference, whatever reason is given. */
       mustTie?: string;
       /** A books-vs-portal line: closes by tie or by a disposition (bvpRule.ts). */
@@ -2439,6 +2443,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       hasTaxable, hasTax, informational, requiresReason,
       justification: j, stale: requiresReason && hasText && stale,
       ...(opts.explained ? { explained: opts.explained } : {}),
+      ...(opts.takenOff ? { takenOff: opts.takenOff } : {}),
       ...(remarkMissing ? { remarkMissing } : {}),
       ...(remarkDiffers ? { remarkDiffers } : {}),
       ...(blanks ? { blanks } : {}),
@@ -2914,6 +2919,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   if (!ctx.no9c) push('gstr9c.12F', 'gstr9c', 'GSTR-9C 12F: un-reconciled ITC (E − D)', withT(0, c12E), withT(0, c12D), {
     direction: 'E − D', aLabel: 'Claimed in GSTR-9 (E)', bLabel: 'As per books (D)', remark: { table: '13', text: C.t13Reasons },
     ...(c13Auto ? { explained: { text: c13Auto, residual: withT(0, c12Left) } } : {}),
+    takenOff: { where: 'row 12C (claimed in the next FY)', amount: withT(0, c12C) },
   });
   if (!ctx.no9c && itc12On) {
     // A typed-over 12B / 12C that no longer says what GSTR-9 reports needs its own reason.

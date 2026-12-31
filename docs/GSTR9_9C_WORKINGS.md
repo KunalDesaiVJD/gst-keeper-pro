@@ -2041,6 +2041,9 @@ GSTR-9 and 9C, the GSTR-9C reasons tables (6, 8, 10, 13, 15) and the Table 13 an
   head, beside one that tallies, is rounding.
 - **Results.** Tallies; short or over by an amount (naming the figure without which it tallies); some heads given no figure;
   check by hand, when the wording cannot be read safely; no amount in the remark (said, not warned about).
+- **One figure too many (31 Dec 2026).** Where the remark ties once a figure is left out, it is said to come to all its figures
+  ("over by" the extra one), never to the extra one alone. On 12F, ITC claimed in the next FY is already taken off in 12C, so a
+  remark copied from 14T, which does hold it, names it once too often: the note says so. (`DiffLine.takenOff`.)
 - **A warning only.** It shows under the remark box while typing, as a mark beside the status, under Review > Differences >
   Remark to check, on the phone, and in the C5 paper (Excel and PDF). It opens or closes no line and holds no sign-off; the
   hard stop of §34 is separate and unchanged.
