@@ -109,7 +109,7 @@ w = run(may, [{ month: 'may', tax: tx(300000, 7000) }, { month: 'may', tax: tx(3
 yes('together above 4(B)(1): the second is not counted', !w.bu.rows[0].problem && !!w.bu.rows[1].problem);
 for (const [k, v] of [['project', ''], ['buDate', ''], ['reference', ' '], ['creditOf', null], ['scope', null]]) {
   w = run(may, [{ month: 'may', tax: tx(500000, 7000), [k]: v }]);
-  yes(`no ${k}: counted, nothing asks, still a to-do on the row`, !w.bu.rows[0].problem && w.bu.rows[0].todo.length === 1 && open(w).length === 0);
+  yes(`no ${k}: counted, nothing asks${k === 'creditOf' ? ', whose ITC still offered' : ''}`, !w.bu.rows[0].problem && w.bu.rows[0].todo.length === (k === 'creditOf' ? 1 : 0) && open(w).length === 0);
 }
 for (const [k, v] of [['shownIn', null], ['month', null], ['tax', tx(0)]]) {
   w = run(may, [{ month: 'may', tax: tx(500000, 7000), [k]: v }]);

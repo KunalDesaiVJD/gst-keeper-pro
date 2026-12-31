@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/gstr9/badge';
 import { newId } from '@/lib/gstr9/defaults';
 import {
-  BU_CREDIT_LABEL, BU_SCOPE_LABEL, BU_SHOWN_LABEL, emptyBuReversal, type BuHint, type BuReversal, type BuRow,
+  BU_CREDIT_LABEL, BU_SHOWN_LABEL, emptyBuReversal, type BuHint, type BuReversal, type BuRow,
 } from '@/lib/gstr9/buReversal';
 import { FY_MONTHS, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
@@ -95,12 +95,8 @@ const RowEditor: React.FC<{ line: BuRow; cess: boolean; readOnly: boolean; onCha
             {FY_MONTHS.map((m) => <option key={m} value={m}>{MONTH_LABEL[m]}</option>)}
           </select>
         </label>
-        <Field label="Project" disabled={readOnly} value={r.project ?? ''} onSave={(v) => onChange({ project: v.trim() })} />
-        <Field label="BU date" type="date" disabled={readOnly} value={r.buDate ?? ''} onSave={(v) => onChange({ buDate: v })} />
-        <Field label="BU number or working" disabled={readOnly} value={r.reference ?? ''} onSave={(v) => onChange({ reference: v.trim() })} />
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <Choices label="BU received" value={r.scope} labels={BU_SCOPE_LABEL} disabled={readOnly} onPick={(scope) => onChange({ scope })} />
         <Choices label="Shown in the GSTR-3B" value={r.shownIn} labels={BU_SHOWN_LABEL} disabled={readOnly} onPick={(shownIn) => onChange({ shownIn })} />
         <Choices label="Whose ITC was reversed" value={r.creditOf} labels={BU_CREDIT_LABEL} disabled={readOnly} onPick={(creditOf) => onChange({ creditOf })} />
       </div>
@@ -113,7 +109,7 @@ const RowEditor: React.FC<{ line: BuRow; cess: boolean; readOnly: boolean; onCha
       )}
       {r.creditOf === 'both' && <TaxFields label="Of it, this year’s ITC" value={r.thisYear} cess={cess} disabled={readOnly} onSave={(thisYear) => onChange({ thisYear })} />}
       <Field label="Note (optional)" disabled={readOnly} value={r.note ?? ''} onSave={(v) => onChange({ note: v.trim() })} />
-      {line.todo.length > 0 && <p className="text-xs text-warning-strong">Counted already. For the file, still fill in {line.todo.join(', ')}.</p>}
+      {line.todo.length > 0 && <p className="text-xs text-warning-strong">Counted already, as earlier years&rsquo; ITC. Choose above only if it was this year&rsquo;s, in full or part.</p>}
       {line.problem ? <p className="text-xs text-warning-strong">{line.problem}</p> : (
         <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
           <li>Earlier years&rsquo; ITC {fmtTax(line.earlier)}: in no row of GSTR-9 Table 7. This year&rsquo;s ITC {fmtTax(line.thisYear)}{line.row.shownIn === '4B1' ? ': in Table 7C.' : ': already out of Table 6.'}</li>

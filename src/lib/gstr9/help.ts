@@ -413,9 +413,9 @@ function buFindings({ workings: w }: HelpInput): HelpFinding[] {
     return [{ id: 'bu.fix', step: 'duties', level: 'open', title: 'ITC reversed on BU: complete the correction', what: say, amount: Math.max(...amounts.flatMap((t) => HEADS.map((h) => Math.abs(t[h])))), fixes: [], target: buTarget }] as unknown as HelpFinding[];
   }
   return rows.filter((r) => r.todo.length).map((r) => ({
-    id: `bu.todo.${r.id}`, step: 'duties', level: 'check', title: `BU reversal in the ${month(r.row.month)}: details to fill in`, amount: 0,
-    what: `It is counted and nothing waits for it. For the file, still fill in ${r.todo.join(', ')}.`, target: buTarget,
-    fixes: r.row.creditOf ? [] : (['earlier', 'this'] as const).map((k) => ({
+    id: `bu.todo.${r.id}`, step: 'duties', level: 'check', title: `BU reversal in the ${month(r.row.month)}: whose ITC was it?`, amount: 0,
+    what: `It is counted as earlier years’ ITC, and nothing waits for it. This year’s ITC goes elsewhere in the return, so say which it was.`, target: buTarget,
+    fixes: (['earlier', 'this'] as const).map((k) => ({
       id: k, label: k === 'earlier' ? 'It was earlier years’ ITC' : 'It was this year’s ITC', writes: [{ doc: 'duties_input' as DocKey, path: ['buReversals', `#${r.id}`, 'creditOf'], value: k }],
       shows: [{ label: 'Whose ITC was reversed', from: 'not chosen', to: BU_CREDIT_LABEL[k] }], sure: k === 'earlier' ? 'All the ITC reversed was taken in earlier years.' : 'All the ITC reversed was taken this year. It goes in Table 7C, or is already out of Table 6.',
     })),

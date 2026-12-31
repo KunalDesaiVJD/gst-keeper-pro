@@ -10,8 +10,8 @@
 //     6A, so it is taken out there with 6A1 (preceding-year ITC inside 6A), as a minus.
 //   Of this year: it belongs in 7C (Rule 42). Netted in 4A(5) it has already left 6B, so 7J is right without 7C.
 // A row counts as soon as its money is known: the GSTR-3B month, where it is shown and the amount (Kunal, 31 Dec 2026:
-// an entry already made is never asked for again). The project, the BU's date and number, and whose ITC it is are a
-// to-do on the row (`todo`); not chosen, the ITC is taken as of earlier years. What the GSTR-3B
+// an entry already made is never asked for again). The project, full or partial, and the BU's date and number are not asked
+// (Kunal, the same day); a row saved with them keeps them. Whose ITC it is, not chosen, is taken as earlier years'. What the GSTR-3B
 // reversed beyond the row, or short of it, stays a difference and stops the sign-off as any other.
 // Pure; the engine (engine.ts) reads it, scripts/verify-gstr9-bu-reversal.mjs checks it.
 
@@ -126,8 +126,6 @@ export function buFrom3B(m: BuMonth, shownIn: '4B1' | '4A5'): Tax | null {
   return holds(t) ? t : null;
 }
 
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-
 export function readBuReversals(rows: BuReversal[] | null | undefined, monthOf: (m: MonthKey) => BuMonth, tol = 1): BuYear {
   const months = Object.fromEntries(FY_MONTHS.map((m) => [m, { in4B1: Z(), in4A5: Z(), all: Z() }])) as BuYear['months'];
   const out: BuYear = { rows: [], months, total: Z(), this4B1: Z(), thisYear: Z(), earlier: Z(), in4A5: Z(), earlier4A5: Z() };
@@ -139,10 +137,7 @@ export function readBuReversals(rows: BuReversal[] | null | undefined, monthOf: 
     const at = row.month ? monthOf(row.month) : null;
     const from3B = at && row.shownIn ? buFrom3B(at, row.shownIn) : null;
     const missing = [!row.month && 'the GSTR-3B month', !row.shownIn && 'where the GSTR-3B shows it', !holds(tax) && 'the amount'].filter(Boolean) as string[];
-    const todo = [
-      !row.creditOf && 'whose ITC it is (taken as earlier years’ until chosen)', !row.project?.trim() && 'the project', !row.scope && 'full or partial BU',
-      !isDate(row.buDate ?? '') && 'the BU date', !row.reference?.trim() && 'the BU number or working it is taken from',
-    ].filter(Boolean) as string[];
+    const todo = row.creditOf ? [] : ['whose ITC it is (taken as earlier years’ until chosen)'];
     const over4B1 = row.month && at ? HEADS.find((h) => out.months[row.month!].in4B1[h] + tax[h] > at.itc4b1[h] + tol) : undefined;
     const problem = missing.length ? `Not counted yet. Enter ${missing.join(', ')}.`
       : HEADS.some((h) => tax[h] < -0.004 || thisYear[h] < -0.004) ? 'Not counted: enter the reversal without a minus.'
