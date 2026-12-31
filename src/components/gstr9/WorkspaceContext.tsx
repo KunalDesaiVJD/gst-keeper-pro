@@ -849,7 +849,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       return;
     }
     if (dutyLockedChanges(key, docsRef.current[key], changed, can).length) {
-      toast.error('Changing the GSTR-1A effect needs the duty GSTR-1A effect. Your change was not made.');
+      toast.error('This change needs the duty for that figure (Settings › User Control › Roles & Responsibilities). Your change was not made.');
       return;
     }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;

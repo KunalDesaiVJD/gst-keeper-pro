@@ -163,6 +163,7 @@ const Rule43Card: React.FC = () => {
     { key: 'ratio', header: 'E ÷ F', type: 'display', group: 'Rule 43', width: 90, value: (r) => pct(r.p.ratio), title: () => 'The period’s E ÷ F from the Rule 42 working',
       render: (r) => <FigLink to={rule42Period(r.id, 'ratio')}>{pct(r.p.ratio)}</FigLink> },
     displayCol<PRow>('te', 'Te = E ÷ F × Tr', (r) => r.p.te[head], { group: 'Rule 43', width: 124 }),
+    ...(W.typedFinal ? [displayCol<PRow>('need', 'Share of the final typed', (r) => r.p.need[head], { group: 'Rule 43', width: 132, title: () => 'The year’s figure typed by the firm, shared over the periods by their Te' })] : []),
     moneyCol<PRow>(`rev.${head}`, 'Reversed', (r) => (r.doc.reversed43 ? r.doc.reversed43[head] : null), (r, n) => {
       if (n === null) return { ...r, doc: { ...r.doc, reversed43: null } };
       const base: TaxIn = r.doc.reversed43 ? { ...r.doc.reversed43 } : taxToIn({ i: 0, c: 0, s: 0, x: 0 });
@@ -182,10 +183,10 @@ const Rule43Card: React.FC = () => {
     });
     return { ...r, months };
   });
-  const sum = (k: 'tr' | 'te' | 'reversed' | 'short' | 'interest') => W.periods.reduce((s, p) => s + p[k][head], 0);
+  const sum = (k: 'tr' | 'te' | 'need' | 'reversed' | 'short' | 'interest') => W.periods.reduce((s, p) => s + p[k][head], 0);
   const pFooter: GridFooterRow[] = [{
     key: 'total', label: 'Year — 7D', tone: 'total',
-    cells: { tr: sum('tr'), te: sum('te'), [`rev.${head}`]: sum('reversed'), short: sum('short'), int: sum('interest') },
+    cells: { tr: sum('tr'), te: sum('te'), need: sum('need'), [`rev.${head}`]: sum('reversed'), short: sum('short'), int: sum('interest') },
   }];
 
   return (
@@ -194,7 +195,7 @@ const Rule43Card: React.FC = () => {
       description="The capital goods register as Rule 43 reads it: each asset in common use gives Tm = Tc ÷ 60 a month for 60 months from its invoice; Te = E ÷ F × Tr each period, reversed in that period’s GSTR-3B. GSTR-9 7D takes Σ Te while the working is on (the Rule 42 switch)."
       excelRef="Rule 43 · GSTR-9 7D"
     >
-      {!on && (
+      {!on && !W.typedFinal && (
         <Note tone="info">
           The working is off: 7D stays as typed in Table 7. Switch on “Use for GSTR-9 7C” above to bring 7D from here too.
           {workings.ctx.payR43Legacy
@@ -209,8 +210,8 @@ const Rule43Card: React.FC = () => {
 
       <div className="grid gap-2 sm:grid-cols-4">
         <KpiTile label="Assets in common use" value={W.commonCount} hint={`Tr ${fmtMoney(tot(W.tr))}`} />
-        <KpiTile label="7D (all heads)" value={fmtMoney(tot(workings.g9.t7.D))} hint={W.t7DSource === 'override' ? 'Typed over in Table 7' : tot(workings.builderRev.r43) > 0.005 ? `Σ Te + builder ${fmtMoney(tot(workings.builderRev.r43))}` : 'Σ Te'} />
-        <KpiTile label="Still to reverse" value={fmtMoney(tot(W.payable))} tone={tot(W.payable) > 0.5 ? 'warn' : 'ok'} hint={tot(W.recredit) > 0.5 ? `Reversed ${fmtMoney(tot(W.recredit))} more than Te` : workings.payables.input.components.some((c) => c.key === 'r43') ? 'In Payables' : 'Not in Payables'} />
+        <KpiTile label="7D (all heads)" value={fmtMoney(tot(workings.g9.t7.D))} hint={W.t7DSource === 'override' ? 'Final typed by the firm' : tot(workings.builderRev.r43) > 0.005 ? `Σ Te + builder ${fmtMoney(tot(workings.builderRev.r43))}` : 'Σ Te'} />
+        <KpiTile label="Still to reverse" value={fmtMoney(tot(W.payable))} tone={tot(W.payable) > 0.5 ? 'warn' : 'ok'} hint={tot(W.recredit) > 0.5 ? `Reversed ${fmtMoney(tot(W.recredit))} more than ${W.typedFinal ? 'the final' : 'Te'}` : workings.payables.input.components.some((c) => c.key === 'r43') ? 'In Payables' : 'Not in Payables'} />
         <KpiTile label="Interest u/s 50" value={fmtMoney(tot(W.interest))} />
       </div>
 

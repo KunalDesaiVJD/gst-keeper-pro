@@ -189,7 +189,8 @@ const Rule42Card: React.FC = () => {
     { key: 'ef', label: `E ÷ F for the year: ${fmtMoney(A.e)} ÷ ${fmtMoney(A.f)} = ${pct(A.ratio)} (${A.ratioSource === 'books' ? 'Sales, books' : A.ratioSource === 'periods' ? 'Σ of the periods' : 'no turnover'})`, values: {} },
     { key: 'd1', label: 'D1 = E ÷ F × C2', values: { v: H(A.d1) } },
     { key: 'd2', label: 'D2 = 5% × C2 (non-business)', values: { v: H(A.d2) } },
-    { key: 'final', code: '7C', label: 'Final for the year — GSTR-9 Table 7C', values: { v: H(A.final) }, kind: 'total' },
+    ...(W.typedFinal ? [{ key: 'computed', label: 'Final computed (not used: typed over)', values: { v: H(A.final) } } as FigRow] : []),
+    { key: 'final', code: '7C', label: `Final for the year${W.typedFinal ? ', typed by the firm' : ''} — GSTR-9 Table 7C`, values: { v: H(W.final) }, kind: 'total' },
     { key: 'prov', label: 'Provisional, Σ of the periods', values: { v: H(W.provisional) } },
     { key: 'tu', label: 'True-up: final less provisional', values: { v: H(W.trueUp) } },
     { key: 'rev', label: 'Reversed in the GSTR-3Bs (Rule 42 part of 4(B)(1))', values: { v: H(W.reversed) } },
@@ -211,7 +212,7 @@ const Rule42Card: React.FC = () => {
         </label>
       )}
     >
-      {!R.enabled && !workings.ctx.noItcBuilder && workings.r42Turnover && (
+      {!R.enabled && !W.typedFinal && !workings.ctx.noItcBuilder && workings.r42Turnover && (
         <Note tone="info">
           The working is off: 7C stays as typed in Table 7. Switch on “Use for GSTR-9 7C” above to bring 7C from here.
           {workings.ctx.payR42Legacy || workings.ctx.payR43Legacy
@@ -254,7 +255,7 @@ const Rule42Card: React.FC = () => {
       )}
 
       <div className="grid gap-2 sm:grid-cols-4">
-        <KpiTile label="7C (all heads)" value={fmtMoney(tot(workings.g9.t7.C))} hint={tot(B.r42) > 0.005 ? `incl. builder ${fmtMoney(tot(B.r42))}` : 'Final for the year'} />
+        <KpiTile label="7C (all heads)" value={fmtMoney(tot(workings.g9.t7.C))} hint={tot(B.r42) > 0.005 ? `incl. builder ${fmtMoney(tot(B.r42))}` : W.typedFinal ? 'Final typed by the firm' : 'Final for the year'} />
         <KpiTile label="Reversed in 3B" value={fmtMoney(W.reversed.i + W.reversed.c + W.reversed.s + W.reversed.x)} />
         <KpiTile label="Still to reverse" value={fmtMoney(W.payable.i + W.payable.c + W.payable.s + W.payable.x)} tone={W.payable.i + W.payable.c + W.payable.x > 0.5 ? 'warn' : 'ok'} />
         <KpiTile label="Interest u/s 50" value={fmtMoney(W.interest.i + W.interest.c + W.interest.s + W.interest.x)} />

@@ -175,7 +175,7 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
         { label: 'Less: earlier years’ ITC reversed at BU, not in Table 7', sign: -1, value: bu4B1, to: buRows },
         { label: 'Less: shown under Rules 38, 42 and 43', sign: -1, value: minus(minus(g9.t7EAsFiled, bu4B1), value), to: () => itcTable7Tab },
       ]);
-    } else if ((k === 'C' || k === 'D') && (w.carpet || w.r42.enabled)) link(id, title, value, r42Tab);
+    } else if ((k === 'C' || k === 'D') && (w.carpet || w.r42.enabled || (k === 'C' ? w.r42 : w.r43).typedFinal)) link(id, title, value, r42Tab);
     else link(id, title, value, (h) => itcT7(T7_ENTRY[k], h));
     table7.push({ label: title, sign: 1, value, open: id });
   });
