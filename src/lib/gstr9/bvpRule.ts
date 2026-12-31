@@ -864,6 +864,8 @@ export function table4Offsets(
   rows: Array<{ key: string; table: string; diff: { t: number; i: number; c: number; s: number; x: number } }>,
   total: { t: number; i: number; c: number; s: number; x: number },
   tolerance: number,
+  /** Rows closed by a reason of their own, left out of `rows` and `total` (31 Dec 2026, docs §66). */
+  leftOut: string[] = [],
 ): { keys: string[]; text: string } | null {
   const tol = tolerance + 1e-9;
   if (Math.abs(total.t) > tol || HEADS.some((h) => Math.abs(total[h]) > tol)) return null;
@@ -879,6 +881,6 @@ export function table4Offsets(
     : 'The portal shows this supply in a different row of Table 4 than the books.';
   return {
     keys: off.map((r) => `out.${r.key}`),
-    text: `Reported in another row. ${why} Differences, books less GSTR-9: ${parts.join('; ')}. Table 4 ties in total on value and every tax head, so no tax is due.`,
+    text: `Reported in another row. ${why} Differences, books less GSTR-9: ${parts.join('; ')}. ${leftOut.length ? `Leaving out ${leftOut.join(', ')}, closed by ${leftOut.length > 1 ? 'reasons' : 'a reason'} of ${leftOut.length > 1 ? 'their' : 'its'} own, these rows tie on value and every tax head, so no tax is due on them.` : 'Table 4 ties in total on value and every tax head, so no tax is due.'}`,
   };
 }

@@ -132,7 +132,8 @@ is('... not on ITC lines', offered('dti.oct').includes('prev_fy') || offered('it
   is('... closes once that has its own', [row('out.b2b').bvp.problem, row('out.b2c').bvp.problem], [null, null]);
   line('g9.t5.5D', v(536561), { disposition: 'wrong_row' });
   line('g9.t5.5E', v(-536561), { disposition: 'wrong_row' });
-  is('exempt filed as nil rated: open while 5F has no reason', row('g9.t5.5D').open, true);
+  // Since 31 Dec 2026 (§66) a move whose two sides cancel to the rupee closes by itself; the row beside it still asks.
+  is('exempt filed as nil rated: the pair closes, 5F still asks', [row('g9.t5.5D').open, row('g9.t5.5E').open, row('g9.t5.5F').open], [false, false, true]);
   line('g9.t5.5F', v(80000), { disposition: 'value_only' });
   is('... closes once 5F is closed as value only', [row('g9.t5.5D').open, row('g9.t5.5E').open], [false, false]);
   d.portal.gstr9.table5.nil = 500000;
