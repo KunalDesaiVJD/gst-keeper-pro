@@ -5,6 +5,7 @@ import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
 import { useTabParam } from '../reco/helpers';
 import { useWorkspace } from '../WorkspaceContext';
+import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { OpenDifferences, useDiffLine } from '../ui';
 import { KpiStrip } from '@/components/page';
 import { fmtMoney } from '../grid/money';
@@ -109,6 +110,7 @@ const SalesStep: React.FC = () => {
   const auditLine = useDiffLine('sales.audit');
   const empty = docs.sales.partA.length === 0 && docs.sales.partB.length === 0 && docs.sales.auditReportTotal === null;
   const mismatches = docs.sales.partA.filter((r) => s.rows[r.id]?.rateMismatch).length;
+  const zero = zeroRateRows(docs.sales).length;
 
 
   return (
@@ -126,6 +128,12 @@ const SalesStep: React.FC = () => {
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-normal text-foreground" title={`${plural(mismatches, 'rate check')}: tax does not match the rate`}>
                   <AlertTriangle className="h-3 w-3 text-warning" aria-hidden />
                   {plural(mismatches, 'rate check')}
+                </span>
+              )}
+              {zero > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-normal text-foreground" title={ZERO_RATE_WHY}>
+                  <AlertTriangle className="h-3 w-3 text-warning" aria-hidden />
+                  {zero} at 0%
                 </span>
               )}
             </StepTab>

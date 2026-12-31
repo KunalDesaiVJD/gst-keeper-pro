@@ -2698,3 +2698,25 @@ What still stops it, on purpose:
 - Table 13's question (§34) and pay.balance are untouched, and a DRC-03 is counted only on the line it was picked on.
 
 Check: `node scripts/verify-gstr9-cause-trace.mjs`.
+
+## 68. Sales at 0% in Part A are pointed out (31 Dec 2026)
+
+Kunal: "does this 0% in taxable supplies also attract Rule-42/43 reversal as per Law?" and "yes and amend if it is not proper".
+
+Exempt supply includes a supply taxed at a nil rate or exempted by notification (s.2(47)), so credit used for it is reversed (s.17(2), Rules 42 and 43).
+The app counts exempt sales from Sales › Part B only. A sale typed in Part A at 0% was counted as taxable: in Table 4 and GSTR-9C 7E, missing from Table 5D / 5E and
+GSTR-9C 7B, and in F but not in E of Rule 42, so the reversal came out too low and nothing said so.
+
+- **What is pointed out** (`src/lib/gstr9/zeroRate.ts`): a Part A row with a value of ₹1 or more, no tax on any head, and 0% or no rate. Not an advance (4F), and not a
+  row with a rate whose tax is blank (the rate check has that one).
+- **Where**: a banner on Sales › Part A with **Move to Part B** on each row, a count on the tab and the step, step 14 Help, the phone's Sales step, and the Sales
+  paper of the Excel and PDF.
+- **A person says what it is**: exempted, nil rated, non-GST / no supply, or not reportable. An export, SEZ or e-commerce row has one place. The app never moves a row by itself,
+  and "Correct together" does not tick it. The amount and its formula go with the row; the books total and the tax do not change.
+- **It stops nothing.** A 0% row that is right as it stands is marked "Not a mistake" in Help; the banner stays as information.
+- **After the move** Tables 4 and 5 may differ from the portal, when the GSTR-1 reported the sale at 0% in B2B / B2C instead of the nil rated table. That is a real
+  difference: "Reported in another row". Payables then carries the Rule 42 reversal with interest, on the credit tagged common; purchases used only for taxable sales are
+  tagged T4 first, or the reversal comes out too high.
+- **E and F by period** come from the GSTR-3B, which repeats the same mistake (3.1(a) in place of 3.1(c)): type them on ITC reco › Rule 42 where it does.
+
+Check: `node scripts/verify-gstr9-help.mjs`.

@@ -42,6 +42,7 @@ import { outdatedText, useItcCase } from '@/components/gstr9/reco/useItcCase';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
+import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
@@ -355,6 +356,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   const { docs, workings: w, period } = useWorkspace();
   const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
   const st = stepStatuses(docs, w, period)[step];
+  const zero = zeroRateRows(docs.sales);
   const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.shared?.closes || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
   const [pick, setPick] = useState<DiffLine | null>(null);
   return (
@@ -368,6 +370,14 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
           { label: w.rcm.itcBasis === 'portal' ? 'ITC taken this FY, as per portal' : 'ITC taken this FY', value: inr(sumTax(w.rcm.eligible)) },
           ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, if paid in its GSTR-3B', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
         ]} />
+      ) : null}
+      {step === 'sales' && zero.length ? (
+        <>
+          <ListGroup label={`Sales at 0% in Part A · ${zero.length}`}>
+            {zero.map((r) => <ListRow key={r.id} title={r.ledger || 'A ledger with no name'} sub="No tax: belongs in Part B" trailing={inr(r.taxable)} />)}
+          </ListGroup>
+          <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">{ZERO_RATE_WHY} Move it to Part B on the desktop, or from step 14 Help.</div>
+        </>
       ) : null}
       {step === 'duties' ? <CarpetSplitPhone /> : null}
       {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}

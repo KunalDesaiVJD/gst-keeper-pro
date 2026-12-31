@@ -6,6 +6,7 @@ import type { OutwardCategory, SalesRow, SupplyType } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { Note, SectionCard } from '../ui';
 import { InfoBanner } from '@/components/page';
+import ZeroRateBanner from './ZeroRateBanner';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { moneyCol, taxFooter, lockSgst } from '../grid/columns';
 import { fmtRate } from '../grid/money';
@@ -187,6 +188,7 @@ const PartAGrid: React.FC = () => {
           highlighted in Implied rate. Check the tax or the rate.
         </InfoBanner>
       )}
+      <ZeroRateBanner />
       <SheetGrid<SalesRow>
         label="PL-OUTPUT Part A — taxable income"
         rows={rows}
