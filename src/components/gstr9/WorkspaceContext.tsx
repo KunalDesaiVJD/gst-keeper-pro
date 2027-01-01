@@ -15,11 +15,13 @@ import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
-import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
+import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, Tax, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor, reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
 import { linkedReasonField, sameReason, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib/gstr9/solvedReasons';
 import { lateReversalLegacyFor } from '@/lib/gstr9/lateReversal';
+import { AMEND_INTEREST_DUTY, EXCLUDE_INTEREST_DUTY, interestAutoLegacyFor, type InterestOverride, type InterestSources } from '@/lib/gstr9/autoInterest';
+import { loadInterestSources } from '@/lib/gstr9/interestLoad';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
 import { c9AutoLegacyFor } from '@/lib/gstr9/c9Additional';
@@ -53,6 +55,8 @@ import {
   loadPeriod,
   loadSetOffs,
   loadInterestDate,
+  loadInterestOverrides,
+  saveInterestOverride,
   saveInterestDate,
   type InterestDateRow,
   loadSignoffRow,
@@ -257,6 +261,13 @@ export interface WorkspaceValue {
   canSetInterestDate: boolean;
   /** Enter (or clear with null) the date; every interest line and Payables follow. */
   setInterestDate: (iso: string | null) => Promise<boolean>;
+  /** Interest lines of Payables left out or amended by a person, by line (autoInterest.ts, docs §81). */
+  interestOverrides: Record<string, InterestOverride>;
+  /** Duties exclude_annual_interest / amend_annual_interest. */
+  canExcludeInterest: boolean;
+  canAmendInterest: boolean;
+  /** Leave a line out, amend its amount, or go back to the one worked out; kept outside the sheets, so open after the lock too. */
+  setInterestOverride: (line: string, action: 'exclude' | 'amend' | 'remove', amount: Tax | null, reason: string, computed: Tax) => Promise<boolean>;
 }
 
 const Ctx = createContext<WorkspaceValue | null>(null);
@@ -307,11 +318,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [rowSrc, setRowSrc] = useState<RowSources | null>(null);
   const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
+  /** The filed GSTR-3Bs and both ledgers as pulled, and what a person decided on an interest line (null until read). */
+  const [interestSrc, setInterestSrc] = useState<InterestSources | null>(null);
+  const [interestOverrides, setInterestOverrides] = useState<Record<string, InterestOverride>>({});
   /** What outside the sheets feeds the differences, once read without an error: until then none counts as solved. */
-  const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean; gstr3bStates?: boolean }>({});
+  const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean; gstr3bStates?: boolean; interest?: boolean }>({});
   /** What the portal answered for each GSTR-3B period of the FY: a quarterly filer shows in it (qrmpQuarters.ts). */
   const [gstr3bStates, setGstr3bStates] = useState<Gstr3bState[] | null>(null);
-  const markRead = useCallback((k: 'setOffs' | 'capitalGoods' | 'filedG9' | 'reversals' | 'carpet' | 'gstr3bStates', ok: boolean) => {
+  const markRead = useCallback((k: 'setOffs' | 'capitalGoods' | 'filedG9' | 'reversals' | 'carpet' | 'gstr3bStates' | 'interest', ok: boolean) => {
     setInputsRead((x) => (x[k] === ok ? x : { ...x, [k]: ok }));
   }, []);
   /** The user changed something in this session (a signed-off working is never touched just by opening it). */
@@ -368,7 +382,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   );
   const quarterlyEnds = useMemo(() => mergeQuarterEnds(schemeEnds, quarterlyFromPortal), [schemeEnds, quarterlyFromPortal]);
   const quarterly = quarterlyEnds.length > 0;
-  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod, gstr3bTable: o.gstr3bTable })), [setOffs]);
+  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod, gstr3bTable: o.gstr3bTable, reference: o.reference, docDate: o.docDate })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
   const activeSpan = useMemo(() => activePeriod({
     financialYear,
@@ -409,9 +423,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const yearTotalLegacy = yearTotalLegacyFor(period);
   const reasonSideLegacy = reasonSideLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
+  // Interest found by itself (1 Jan 2027): a working locked before shows it beside its payable, not in it.
+  const interestAutoLegacy = interestAutoLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -531,6 +547,35 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       return false;
     }
   }, [client.id, financialYear, reloadInterestDate]);
+  /** Interest u/s 50 the working finds by itself: its sources and what a person decided on a line. */
+  const reloadInterest = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    const [src, ov] = await Promise.allSettled([loadInterestSources(client.id, financialYear), loadInterestOverrides(client.id, financialYear)]);
+    if (scope.current !== want) return;
+    if (src.status === 'fulfilled') setInterestSrc(src.value);
+    else toast.error('Could not read the returns and ledgers for interest u/s 50: ' + (src.reason instanceof Error ? src.reason.message : String(src.reason)));
+    if (ov.status === 'fulfilled') setInterestOverrides(ov.value);
+    else toast.error('Could not read the interest lines left out or amended: ' + (ov.reason instanceof Error ? ov.reason.message : String(ov.reason)));
+    markRead('interest', src.status === 'fulfilled' && ov.status === 'fulfilled');
+  }, [client.id, financialYear, markRead]);
+  useEffect(() => {
+    setInterestSrc(null);
+    setInterestOverrides({});
+    void reloadInterest();
+  }, [reloadInterest]);
+  const canExcludeInterest = isStaff && can(EXCLUDE_INTEREST_DUTY, client.id);
+  const canAmendInterest = isStaff && can(AMEND_INTEREST_DUTY, client.id);
+  const setInterestOverride = useCallback<WorkspaceValue['setInterestOverride']>(async (line, action, amount, reason, computed) => {
+    try {
+      await saveInterestOverride(client.id, financialYear, line, action, amount, reason, computed);
+      await reloadInterest();
+      toast.success(action === 'exclude' ? 'This interest line is left out until it is brought back.' : action === 'amend' ? 'Your interest amount is used until it is taken off.' : 'Back to the interest worked out.');
+      return true;
+    } catch (e) {
+      toast.error('Could not save: ' + (e instanceof Error ? e.message : String(e)));
+      return false;
+    }
+  }, [client.id, financialYear, reloadInterest]);
 
   /** Remember figures both people changed; the last one asked about a place stands. */
   const addClashes = useCallback((key: OpenClash['key'], list: Clash[], by: string | null) => {
@@ -808,9 +853,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const refreshLive = useCallback(async () => {
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b(), reloadGstr3bStates(), reloadInterestDate()]);
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b(), reloadGstr3bStates(), reloadInterestDate(), reloadInterest()]);
     setLiveReadAt(new Date());
-  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b, reloadGstr3bStates, reloadInterestDate]);
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b, reloadGstr3bStates, reloadInterestDate, reloadInterest]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
@@ -1140,8 +1185,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   useLiveChanges(['annual_return_payable_setoffs', 'gst_drc03_filings'], { ...what, own: true }, reloadPayables);
   useLiveChanges(['annual_return_interest_dates'], what, reloadInterestDate);
+  useLiveChanges(['annual_return_interest_overrides', 'gst_cash_ledger_entries', 'gst_credit_ledger_transactions'], { ...what, own: true, minGapMs: 5_000 }, reloadInterest);
   useLiveChanges(['gst_filed_returns', 'gst_refund_applications'], { ...what, own: true, minGapMs: 15_000 }, async () => {
-    await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates(), reloadRowSources()]);
+    await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates(), reloadRowSources(), reloadInterest()]);
   });
   useLiveChanges(['capital_goods_register', 'capital_goods_use_history'], { clientId: client.id }, async (e: LiveEvent) => {
     while (alive.current && (heldEdit() || cgSaving.current)) {
@@ -1205,7 +1251,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    * the working is read only, a source is not read yet, a save is pending, or another user's newer sheet is not
    * loaded here. The old wording stays in the revision history under its own action. True when something was taken off.
    */
-  const inputsReady = !loading && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates && !!rowSrc
+  const inputsReady = !loading && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates && !!inputsRead.interest && !!rowSrc
     && (!isBuilder || !!inputsRead.reversals) && (!partialItcBuilder || !!inputsRead.carpet);
   const solvedReady = inputsReady && !readOnly;
   const planNow = useCallback(() => {
@@ -1347,6 +1393,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     interestDate,
     canSetInterestDate,
     setInterestDate,
+    interestOverrides,
+    canExcludeInterest,
+    canAmendInterest,
+    setInterestOverride,
   };
 
   return (

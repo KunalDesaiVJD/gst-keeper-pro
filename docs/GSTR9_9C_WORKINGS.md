@@ -2953,3 +2953,37 @@ Check: `node scripts/verify-gstr9-r42-books.mjs` and `node scripts/verify-gstr9-
 - Whether the portal accepts a minus in 6A1 is not confirmed. GSTN's FAQ 30 says a preceding year's reversal is not deducted from 6A1; it does
   not speak of one netted in 4(A)(5).
 - Run `node scripts/verify-gstr9-itc-plain.mjs`.
+
+## 81. Interest u/s 50 the working finds by itself, and who may leave it out (Kunal, 1 Jan 2027)
+
+Until now only Rules 42 / 43 / 86B, the carpet area and write-offs carried interest. Now Payables works it on every line the law charges, from the
+filed GSTR-3Bs and both electronic ledgers as pulled (`interestLoad.ts`; engine `autoInterest.ts`, `gstr3bDue.ts`, `ledgerBalance.ts`).
+
+| Line | What it runs on | Ledger balance | Law |
+|---|---|---|---|
+| `late3bInterest` GSTR-3B filed late | the tax paid **in cash**, due date to filing, less Table 5.1 interest paid in the GSTR-3Bs (oldest first) | what lay in the **cash** ledger from the due date to the filing comes off, at its lowest | s.50(1) proviso, rule 88B(1) |
+| `outInterest` output tax or RCM left out of its month's GSTR-3B, paid in a later one or still payable | the **whole** tax | none | rule 88B(2) |
+| `cg186Interest` s.18(6) shortfall | the whole amount, from the month of sale | none | s.50(1) |
+| `itcInterest` excess ITC | only what was **used**, from the day it was used | from the day IGST + CGST + SGST of the **credit** ledger fell below it (cess left out) | s.50(3), rule 88B(3), Circular 192/04/2023 |
+
+Positions:
+
+- **Kunal asked that both ledgers' balances be counted. The law counts them only as in the table**: no relief for tax a return left out, none for RCM (always cash), and the
+  credit ledger only for wrong ITC. The Rule 42 / 43 and carpet months get the same credit ledger test; the Rule 42 year-end true-up runs from 1 April by rule 42(2) itself and does not.
+- **A balance not pulled is never assumed.** No cash ledger: the interest is on the whole cash tax, said to be the most it can be. The next GSTR-3B (where the portal collects the interest)
+  not pulled: the line waits, since it may have been paid. The credit ledger not pulled, or with a gap in its running balance: interest on excess ITC waits, shown at its most.
+  One button on Payables pulls what is missing (never on a phone).
+- Due dates carry the extensions of December 2024, September 2025 and March 2026 (`gstr3bDue.ts`). The older Rule 42 / 43 / 86B and carpet lines still use 20 / 22 / 24.
+- Default end date 31 December after the year; the date entered on Payables rules (§27). A set-off stops the interest on what it paid, on its own date. A difference of ₹5 or less with
+  what the returns paid is the portal's rounding.
+- A month's tax is never more than Payables still carries; what no month explains is dated from the March return. RCM closed twice (its own lines and Annexure-1's income line)
+  carries interest once. Interest, late fee or penalty typed in Annexure-3 row 4 carries none.
+- Quarterly filers: interest on a monthly PMT-06 paid late is not worked.
+- GSTR-9C 11H is the unpaid output side interest while nothing is typed there; 16E as before. A DRC-03 is set off for its interest as well as its tax (one figure for all heads).
+- **Locked before `INTEREST_AUTO_FROM`**: the payable keeps its figure, the interest is shown beside it.
+- **Left out or amended**: duties `exclude_annual_interest` and `amend_annual_interest` (Firm Admin and GST Manager on day one), with a reason, on any interest line, a waiting one included.
+  Kept in `annual_return_interest_overrides` (`20270101120000`), outside the sheets: it stands through every recalculation and pull and after the lock, until a person with the duty
+  takes it off. The amount worked out stays beside it. Papers print who and why; a client's copy only why.
+- Unpaid interest is a payable like any other: it holds the GSTR-9C JSON until paid, left out or amended.
+
+Check: `node scripts/verify-gstr9-auto-interest.mjs`, database test `test_94f_interest_overrides.sql`.

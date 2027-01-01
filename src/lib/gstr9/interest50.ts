@@ -37,6 +37,8 @@ export interface InterestLine {
   settled?: boolean;
   /** The interest was typed over (write-offs): the formula is shown, the typed figure counts. */
   typed?: boolean;
+  /** Interest already paid in a GSTR-3B, taken off: a minus amount, no days. */
+  less?: boolean;
 }
 
 export interface InterestTo {

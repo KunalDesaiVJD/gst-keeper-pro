@@ -1543,6 +1543,7 @@ function annexure(c: Ctx): WorkingPaper {
   if (A3.r86b && nz(A3.r86b)) a3.data(sr(a3n++), 'RULE 86B: OUTPUT TAX TO BE PAID IN CASH (ABOVE 99% FROM THE CREDIT LEDGER), WITH INTEREST u/s 50', ...taxCells(A3.r86b, all));
   if (nz(A3.prevExcess)) a3.data(sr(a3n++), 'LESS: PREVIOUS FY EXCESS TAX ALREADY PAID, ADJUSTED IN THIS YEAR\'S GSTR-3B', ...taxCells(A3.prevExcess, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
+  if (nz(A3.autoInterest)) a3.data(sr(a3n++), 'INTEREST u/s 50 ON LATE GSTR-3BS, TAX PAID LATE OR UNPAID AND EXCESS ITC (E1)', ...taxCells(A3.autoInterest, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
   a3.data('', 'EXCESS PAID (NEGATIVE HEADS)', ...taxCells(A3.excessPaid, all));
@@ -2340,7 +2341,7 @@ function payables(c: Ctx): WorkingPaper {
     const S = P[side];
     p.h2(SIDE_LABEL[side].toUpperCase());
     const t = p.table(hd, { keyCols: 1, freeze: side === 'output' });
-    S.components.forEach((k) => line(t, 'data', k.label, k.value));
+    S.components.forEach((k) => line(t, 'data', k.override ? `${k.label} (${k.override.action === 'exclude' ? 'left out' : 'amount amended'} by the firm, see below)` : k.label, k.value));
     line(t, 'subtotal', 'Net (signed)', S.net);
     line(t, 'total', 'Payable (positive heads)', S.payable);
     line(t, 'data', muted('Excess — paid or reversed in excess; not a payable'), S.excess);
@@ -2363,7 +2364,7 @@ function payables(c: Ctx): WorkingPaper {
     both.row('data', [{ v: `STILL PAYABLE BY THE CLIENT after the set-offs recorded: ${bal.toFixed(2)}. Pay it by DRC-03 (or a GSTR-3B effect) and record it in the register.`, fill: 'bad' }, ...taxCells(P.totals.balance, heads), totalOf(P.totals.balance)]);
   }
   (P.notCarried ?? []).forEach((n) => {
-    both.row('data', [{ v: `Not carried: ${n.label}`, fill: 'bad' }, ...taxCells(n.value, heads), totalOf(n.value)]);
+    both.row('data', [{ v: `${n.why ? 'Not added' : 'Not carried'}: ${n.label}`, fill: 'bad' }, ...taxCells(n.value, heads), totalOf(n.value)]);
   });
   if ((P.drc03Lines ?? []).length) {
     p.h2('BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03');

@@ -1135,7 +1135,8 @@ export interface WorkspaceContext {
    */
   no9c?: boolean;
   /** Live set-offs from the payable register (payables.ts); none when omitted. */
-  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax; gstr3bPeriod?: string | null; gstr3bTable?: string | null }>;  /**
+  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax; gstr3bPeriod?: string | null; gstr3bTable?: string | null; reference?: string | null; docDate?: string | null }>;
+  /**
    * The client's capital goods register (capital_goods_register, all years); the engine takes the
    * assets disposed of in this FY (s.18(6), capitalGoods.ts). None when omitted.
    */
@@ -1236,4 +1237,10 @@ export interface WorkspaceContext {
    * the working runs to it. Absent = each working's default (the posting period's due date, 31 December).
    */
   interestTo?: string | null;
+  /** The filed GSTR-3Bs and both ledgers as pulled, for the interest the working finds by itself (autoInterest.ts); absent until read = none found. */
+  interestSrc?: import('./autoInterest').InterestSources | null;
+  /** Interest lines of Payables left out or amended by a person, by line key. */
+  interestOverrides?: Record<string, import('./autoInterest').InterestOverride> | null;
+  /** Locked before INTEREST_AUTO_FROM (autoInterest.ts): that interest is shown beside the payable, not added. */
+  interestAutoLegacy?: boolean;
 }

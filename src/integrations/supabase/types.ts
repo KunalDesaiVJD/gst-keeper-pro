@@ -1352,6 +1352,54 @@ export type Database = {
         }
         Relationships: []
       }
+      annual_return_interest_overrides: {
+        Row: {
+          client_id: string
+          financial_year: string
+          line: string
+          action: string
+          igst: number
+          cgst: number
+          sgst: number
+          cess: number
+          reason: string
+          computed: Json
+          set_by: string | null
+          set_by_name: string | null
+          set_at: string
+        }
+        Insert: {
+          client_id: string
+          financial_year: string
+          line: string
+          action: string
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          reason: string
+          computed?: Json
+          set_by?: string | null
+          set_by_name?: string | null
+          set_at?: string
+        }
+        Update: {
+          client_id?: string
+          financial_year?: string
+          line?: string
+          action?: string
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          reason?: string
+          computed?: Json
+          set_by?: string | null
+          set_by_name?: string | null
+          set_at?: string
+        }
+        Relationships: []
+      }
       annual_return_payable_setoffs: {
         Row: {
           cess: number
@@ -13243,6 +13291,18 @@ export type Database = {
           p_to: string
         }
         Returns: Json
+      }
+      annual_return_interest_override_set: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_line: string
+          p_action: string
+          p_amount: Json | null
+          p_reason: string
+          p_computed: Json
+        }
+        Returns: undefined
       }
       annual_return_interest_date_set: {
         Args: {

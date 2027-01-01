@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { addSetOff, loadDrc03s, uploadEvidence } from '@/lib/gstr9/store';
 import { drc03UploadProblems } from '@/lib/gstr9/drc03Arn';
-import { drc03Available, drc03MatchesFY, GSTR3B_TABLES, PAYABLE_EPS, SIDE_LABEL, type PayableSide, type SetOffMethod } from '@/lib/gstr9/payables';
+import { drc03Available, drc03InterestLeft, drc03MatchesFY, drc03Settles, sideInterest, GSTR3B_TABLES, PAYABLE_EPS, SIDE_LABEL, type PayableSide, type SetOffMethod } from '@/lib/gstr9/payables';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney, parsePlain } from '../grid/money';
 import { Note } from '../ui';
@@ -27,7 +27,6 @@ const RUPEE_TOLERANCE = 1;
 const POLL_MS = 10_000;
 const POLL_MAX = 36;
 
-const minT = (a: Tax, b: Tax): Tax => ({ i: Math.min(a.i, b.i), c: Math.min(a.c, b.c), s: Math.min(a.s, b.s), x: Math.min(a.x, b.x) });
 const clamp0 = (a: Tax): Tax => ({ i: Math.max(a.i, 0), c: Math.max(a.c, 0), s: Math.max(a.s, 0), x: Math.max(a.x, 0) });
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const toText = (t: Tax): Record<keyof Tax, string> => ({ i: t.i ? String(round2(t.i)) : '', c: t.c ? String(round2(t.c)) : '', s: t.s ? String(round2(t.s)) : '', x: t.x ? String(round2(t.x)) : '' });
@@ -75,10 +74,12 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
   const outstanding = w.payables[side].balance;
   const periods = useMemo(() => periodsFrom(financialYear), [financialYear]);
   const drcList = useMemo(() => {
-    const withLeft = drc03s.map((d) => ({ d, left: drc03Available(d, setOffs), fy: drc03MatchesFY(d.financialYear, financialYear) }));
+    const withLeft = drc03s.map((d) => ({ d, left: drc03Available(d, setOffs), interest: drc03InterestLeft(d, setOffs), fy: drc03MatchesFY(d.financialYear, financialYear) }));
     return withLeft.sort((a, b) => Number(b.fy) - Number(a.fy));
   }, [drc03s, setOffs, financialYear]);
   const picked = drcList.find((x) => x.d.id === drc03Id);
+  // The DRC-03's interest answers the interest of this side; its tax answers the rest, head by head.
+  const pickedInterest = picked ? Math.min(picked.interest, sideInterest(w.payables[side].components)) : 0;
 
   // Fresh form each time it opens — on the side asked for, else the one with more outstanding.
   const startSide: PayableSide = initialSide ?? (sumTax(clamp0(w.payables.input.balance)) > sumTax(clamp0(w.payables.output.balance)) ? 'input' : 'output');
@@ -103,7 +104,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
   useEffect(() => {
     if (!open) return;
     const base = clamp0(w.payables[side].balance);
-    setAmounts(toText(method === 'drc03' && drcMode === 'synced' && picked ? minT(base, picked.left) : base));
+    setAmounts(toText(method === 'drc03' && drcMode === 'synced' && picked ? drc03Settles(base, picked.left, pickedInterest) : base));
     setTable('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [side, method, drcMode, drc03Id]);
@@ -121,7 +122,9 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
   if (method === 'drc03') {
     if (drcMode === 'synced') {
       if (!picked) problems.push('Pick the DRC-03.');
-      else HEADS.forEach(([h, l]) => { if (tax[h] > picked.left[h] + RUPEE_TOLERANCE) problems.push(`${l} ${rupees(tax[h])} is more than DRC-03 ${picked.d.arn ?? ''} has left (${rupees(picked.left[h])}).`); });
+      else if (HEADS.reduce((n, [h]) => n + Math.max(tax[h] - picked.left[h] - RUPEE_TOLERANCE, 0), 0) > pickedInterest) {
+        HEADS.forEach(([h, l]) => { if (tax[h] > picked.left[h] + RUPEE_TOLERANCE) problems.push(`${l} ${rupees(tax[h])} is more than the tax DRC-03 ${picked.d.arn ?? ''} has left (${rupees(picked.left[h])})${pickedInterest > 0 ? ` and the interest it paid (${rupees(pickedInterest)}, all heads)` : ''}.`); });
+      }
     } else {
       if (!reference.trim()) problems.push('Enter the DRC-03 ARN.');
       if (!docDate) problems.push('Enter the DRC-03 date.');
@@ -258,8 +261,8 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
                     <Note tone="warn">No DRC-03 is in the system for this client. Sync them from the portal, or import this one by uploading its copy.</Note>
                   ) : (
                     <RadioGroup value={drc03Id} onValueChange={setDrc03Id} className="max-h-60 space-y-1 overflow-y-auto rounded-md border p-1">
-                      {drcList.map(({ d, left, fy }) => {
-                        const nothingLeft = sumTax(left) <= PAYABLE_EPS;
+                      {drcList.map(({ d, left, interest, fy }) => {
+                        const nothingLeft = sumTax(left) + interest <= PAYABLE_EPS;
                         return (
                           <label key={d.id} className={cn('flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted', drc03Id === d.id && 'bg-primary/5', nothingLeft && 'opacity-60')}>
                             <RadioGroupItem value={d.id} id={`drc-${d.id}`} className="mt-0.5" disabled={nothingLeft} />
@@ -274,7 +277,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
                               <span className="block truncate text-muted-foreground">{d.cause ?? ''}{d.section ? ` · ${d.section}` : ''}</span>
                               <span className="block tabular-nums">
                                 Paid {HEADS.filter(([h]) => d.tax[h] > 0).map(([h, l]) => `${l} ${fmtMoney(d.tax[h])}`).join(' · ') || '—'}
-                                <span className="text-muted-foreground"> · left {nothingLeft ? 'nothing' : HEADS.filter(([h]) => left[h] > 0).map(([h, l]) => `${l} ${fmtMoney(left[h])}`).join(' · ')}</span>
+                                <span className="text-muted-foreground"> · left {nothingLeft ? 'nothing' : HEADS.filter(([h]) => left[h] > 0).map(([h, l]) => `${l} ${fmtMoney(left[h])}`).join(' · ')}{interest > 0 ? ` · interest ${fmtMoney(interest)}` : ''}</span>
                               </span>
                             </span>
                           </label>

@@ -8,6 +8,8 @@
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
 import { table14 } from './table14';
+import { AUTO_INTEREST_LABEL, computeAutoInterest, INTEREST_LINE_KEYS, INTEREST_SIDE, type AutoInterest, type InterestKey, type InterestOverride } from './autoInterest';
+import { r86bPeriodOf } from './rule86b';
 import { noItcRule, rcmClaimedIn4A, rcmWithoutItc } from './noItcBuilder';
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
@@ -383,7 +385,8 @@ export interface Table9Calc {
 export interface PayableSideWorking {
   /** The Annexure-3 rows that make up this side, signed. */
   /** `own`: owed on its own, not netted against an excess on the side (DRC-03 lines' shortfall). */
-  components: Array<{ key: string; label: string; value: Tax; own?: boolean; lines?: InterestLine[] }>;
+  /** `notes`: what an interest figure rests on. `override`: left out or typed by a person; `computed` is then the working's own. */
+  components: Array<{ key: string; label: string; value: Tax; own?: boolean; lines?: InterestLine[]; notes?: string[]; override?: InterestOverride; computed?: Tax }>;
   net: Tax;
   /** Positive heads of net — the payable. */
   payable: Tax;
@@ -694,6 +697,8 @@ export interface Workings {
     c9c: Tax;
     /** Rule 86B shortfall in cash with its interest u/s 50 (Payables r86b + r86bInterest, output side). */
     r86b?: Tax;
+    /** Interest u/s 50 the working found by itself: late GSTR-3Bs, tax paid late or unpaid, s.18(6), excess ITC (docs §81). */
+    autoInterest: Tax;
     total: Tax; // signed, as the Excel's D46: payables.output.net + payables.input.net
     payable: Tax; // = payables.totals.payable: MAX(net, 0) per side and head
     excessPaid: Tax; // MIN(net, 0) per side and head, shown positive
@@ -709,7 +714,10 @@ export interface Workings {
   payables: Record<'output' | 'input', PayableSideWorking> & {
     totals: { payable: Tax; setOff: Tax; balance: Tax };
     /** A shortfall a working computes that Payables does not carry (Rule 42 with its switch off): shown as a warning. */
-    notCarried: Array<{ key: string; label: string; value: Tax }>;
+    /** `why`: interest the working found but does not add: 'pull' = a pull settles it, 'locked' = found after the lock. */
+    notCarried: Array<{ key: string; label: string; value: Tax; why?: 'pull' | 'locked' }>;
+    /** The interest the working found by itself (autoInterest.ts); null until its sources are read. */
+    autoInterest: AutoInterest | null;
     /** Books-vs-portal lines closed as "Paid through DRC-03", with the tax of each (beside the payable, not added). */
     drc03Lines: Array<{ key: string; step: StepKey; label: string; tax: Tax }>;
     /** Their tax with each difference counted once: a month line and the year line of the same ITC / output tax are one difference (bvpRule.ts drc03TaxOnce). */
@@ -3076,10 +3084,10 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // ITC), GSTR-9C Table 16 and row 4 on the input side. RCM outside the books (row 2), Rule 42 / 43, their
   // interest and s.18(6) capital goods are other money and never absorb it (18 Dec 2026 sweep). Workings locked
   // before PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
+  const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
+    .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other', 'prevExcess'] : ['excessItc', 'c16', 'other', ...(carpetBooksOn ? ['carpet'] : [])]).includes(c.key))
+    .map((c) => c.value)));
   if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
-    const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
-      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other', 'prevExcess'] : ['excessItc', 'c16', 'other', ...(carpetBooksOn ? ['carpet'] : [])]).includes(c.key))
-      .map((c) => c.value)));
     const shortOut = maxT0(subT(drc03Side('output'), sameMoney('output')));
     const shortIn = maxT0(subT(drc03Side('input'), sameMoney('input')));
     const drc03Label = 'Books-vs-portal lines closed as “Paid through DRC-03”, above what this side already carries for them (voluntary DRC-03)';
@@ -3092,6 +3100,103 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       payInput = payableSide('input', inputComponents);
     }
     if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) retotalPayables();
+  }
+  // ---------------------------------------------------------------- interest the working finds (1 Jan 2027, docs §81)
+  // Late GSTR-3Bs, tax and RCM paid late or still payable, s.18(6) and excess ITC: each its own money (own), placed
+  // after every tax line is known and before the set-offs are judged.
+  let autoInterest: AutoInterest | null = null;
+  let r42Out = r42;
+  let r43Out = r43;
+  let carpetOut = carpet;
+  if (ctx.interestSrc && ctx.financialYear) {
+    const valueOf = (side: 'output' | 'input', keys: string[]) =>
+      addT(tax(), ...(side === 'output' ? outputComponents : inputComponents).filter((c) => keys.includes(c.key)).map((c) => c.value));
+    // Annexure-3 row 4 may hold interest, fee or penalty typed by hand: no interest on those.
+    const otherTax = (side: 'output' | 'input') =>
+      addT(tax(), ...A.a3Other.filter((o) => (o.side ?? 'output') === side && !/interest|late fee|penalt/i.test(o.description ?? '')).map((o) => tin(o)));
+    // RCM closed as DRC-03 on its own lines and again inside Annexure-1's income line is one tax: interest runs on it once.
+    const outDrc = valueOf('output', ['drc03Bvp']);
+    const outLinesDrc = drc03Lines.filter((l) => !isInputLine(l.key));
+    const twice = outLinesDrc.some((l) => /^rcm\./.test(l.key)) && outLinesDrc.some((l) => l.key === 'ann1.income');
+    let drcOnce = outDrc;
+    if (twice) {
+      const a = drc03TaxOnce(outLinesDrc.filter((l) => l.key !== 'ann1.income'));
+      const b = drc03TaxOnce(outLinesDrc.filter((l) => !/^rcm\./.test(l.key)));
+      const once = maxT0(subT(tax(Math.max(a.i, b.i), Math.max(a.c, b.c), Math.max(a.s, b.s), Math.max(a.x, b.x)), sameMoney('output')));
+      drcOnce = tax(Math.min(once.i, outDrc.i), Math.min(once.c, outDrc.c), Math.min(once.s, outDrc.s), Math.min(once.x, outDrc.x));
+    }
+    const c11TaxPart = maxT0(subT(valueOf('output', ['c11']), c11Other));
+    const outDue = addT(maxT0(addT(valueOf('output', ['clause9', 'rcm', 'prevExcess']), c11TaxPart, otherTax('output'))), drcOnce);
+    const itcDue = addT(maxT0(addT(valueOf('input', ['excessItc', 'c16']), otherTax('input'))), valueOf('input', ['drc03Bvp']));
+    const label = (m: MonthKey, q: MonthKey[]) => (q.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m]);
+    const paidOf = (side: 'output' | 'input') => liveSetOffs.filter((o) => o.side === side)
+      .map((o) => ({ iso: o.docDate ?? null, tax: o.tax, note: o.method === 'drc03' ? `DRC-03 ${o.reference ?? ''}`.trim() : `the ${o.gstr3bPeriod ?? ''} GSTR-3B` }));
+    const period = (m: MonthKey) => r86bPeriodOf(ctx.financialYear!, m);
+    const taxOnly = (cs: PayableSideWorking['components']) => maxT0(addT(tax(), ...cs.filter((c) => !/Interest$/.test(c.key)).map((c) => maxT0(c.value))));
+    autoInterest = computeAutoInterest({
+      financialYear: ctx.financialYear, gstin: ctx.gstin, interestTo: ctx.interestTo, src: ctx.interestSrc, tolerance: tol,
+      quarterlyEnds: ctx.quarterlyEnds ?? (ctx.quarterly ? ['jun', 'sep', 'dec', 'mar'] : []),
+      out: FY_MONTHS.filter((m) => outPresent[m]).map((m) => ({ key: m, label: label(m, qOut), period: period(m), books: dtoBooksOf(m), paid: dtoMonths[m].asPer3B })),
+      rcm: partASource !== 'monthly' ? [] : FY_MONTHS.filter((m) => rcmPresent[m] && (qRcm.includes(m) || !inQuarter(qRcm, m)))
+        .map((m) => ({ key: m, label: label(m, qRcm), period: period(m), books: taxOf(rcmBooksOf(m)), paid: taxOf(partAMonths[m]) })),
+      outDue, outPaid: paidOf('output'), outputTax: taxOnly(outputComponents),
+      cg: cg.assets.filter((a) => a.shortfallRoute !== 'output_tax' && a.shortfallRoute !== 'reversed_4b2' && !(a.shortfallRoute === 'drc03' && ctx.cgDrc03Legacy))
+        .map((a) => ({ key: a.id, label: `${a.description || 'Capital goods'} sold: s.18(6) shortfall`, soldOn: a.disposalDate, tax: cg.calc[a.id].basis === 'written_off' ? tax() : cg.calc[a.id].shortfall })),
+      itc: noItc ? [] : FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({ key: m, label: label(m, qItc), period: period(m), books: dtiBooksOf(m), paid: dtiMonths[m].asPer3B })),
+      itcDue: noItc ? tax() : itcDue, inPaid: paidOf('input'), inputTax: taxOnly(inputComponents),
+      tested: inputComponents.filter((c) => ['r42Interest', 'r43Interest', 'carpetInterest'].includes(c.key) && c.lines?.length).map((c) => ({ key: c.key, lines: c.lines! })),
+    });
+    if (ctx.interestAutoLegacy) {
+      autoInterest.lines.forEach((l) => payNotCarried.push({ key: l.key, label: `${AUTO_INTEREST_LABEL[l.key]}: found after this working was locked, so not added to it`, value: l.value, why: 'locked' }));
+    } else {
+      autoInterest.lines.forEach((l) => {
+        (INTEREST_SIDE[l.key] === 'output' ? outputComponents : inputComponents)
+          .push({ key: l.key, label: AUTO_INTEREST_LABEL[l.key], value: l.value, own: true, lines: l.lines, notes: l.notes });
+      });
+      // Rule 42 / 43 and the carpet months: only what the credit ledger shows was used.
+      const t = autoInterest.tested;
+      if (t) {
+        inputComponents.forEach((c) => { if (t[c.key]) { c.lines = t[c.key].lines; c.value = t[c.key].value; } });
+        const per = <P extends { key: string; interest: Tax; interestDays: number }>(ps: P[], prefix: string, lines: InterestLine[]): P[] => ps.map((p) => {
+          const own = lines.filter((l) => l.key === `${prefix}-${p.key}` || l.key.startsWith(`${prefix}-${p.key}-`));
+          return { ...p, interest: addT(tax(), ...own.map((l) => l.interest)), interestDays: Math.max(0, ...own.map((l) => l.days)) };
+        });
+        if (t.r42Interest) {
+          const periods = per(r42.periods, 'short', t.r42Interest.lines);
+          r42Out = { ...r42, periods, interestLines: t.r42Interest.lines, interest: t.r42Interest.value, interestShort: addT(tax(), ...periods.map((p) => p.interest)) };
+        }
+        if (t.r43Interest) r43Out = { ...r43, periods: per(r43.periods, 'r43', t.r43Interest.lines), interestLines: t.r43Interest.lines, interest: t.r43Interest.value };
+        if (carpet && t.carpetInterest) carpetOut = { ...carpet, periods: per(carpet.periods, 'carpet', t.carpetInterest.lines), interestLines: t.carpetInterest.lines, interest: t.carpetInterest.value };
+      }
+    }
+    autoInterest.waiting.forEach((n) => payNotCarried.push({ key: n.key, label: n.label, value: n.value, why: 'pull' }));
+  }
+  // Left out for good, or the amount typed, by a person with the duty: over whatever the working makes of the line.
+  INTEREST_LINE_KEYS.forEach((key) => {
+    const ov = ctx.interestOverrides?.[key];
+    if (!ov) return;
+    const list = /^(late3b|out|r86b)Interest$/.test(key) ? outputComponents : inputComponents;
+    let c = list.find((x) => x.key === key);
+    if (!c) {
+      c = { key, label: AUTO_INTEREST_LABEL[key as InterestKey] ?? 'Interest u/s 50', value: tax(), own: true };
+      list.push(c);
+    }
+    c.computed = c.value;
+    c.override = ov;
+    c.value = ov.action === 'exclude' ? tax() : tin(ov.amount ?? tax());
+    for (let k = payNotCarried.length - 1; k >= 0; k--) if (payNotCarried[k].key === key) payNotCarried.splice(k, 1);
+  });
+  // Interest typed in GSTR-9C 11H is the same interest: only what it holds above the computed one is added.
+  const c11Line = outputComponents.find((c) => c.key === 'c11');
+  if (c11Line && c9cOn) {
+    const typedH = taxOf(docs.gstr9c.t11?.H ?? val());
+    const found = addT(tax(), ...outputComponents.filter((c) => c.key === 'late3bInterest' || c.key === 'outInterest').map((c) => c.value));
+    c11Line.value = maxT0(subT(c11Line.value, tax(Math.min(typedH.i, found.i), Math.min(typedH.c, found.c), Math.min(typedH.s, found.s), Math.min(typedH.x, found.x))));
+  }
+  if (ctx.interestSrc || ctx.interestOverrides) {
+    payOutput = payableSide('output', outputComponents);
+    payInput = payableSide('input', inputComponents);
+    retotalPayables();
   }
   // POSITION (24 Dec 2026, Kunal): RCM of this FY paid in the next FY's GSTR-3B needs no DRC-03. Its set-off in
   // Payables (output side, Table 3.1(d), a return period after the FY, filed copy on record) answers the RCM lines, and
@@ -3182,15 +3287,15 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const out: Workings = {
     ctx,
     tolerance: tol,
-    r43,
+    r43: r43Out,
     r86b,
     builderRev,
     r42Turnover,
-    carpet,
+    carpet: carpetOut,
     bu,
     buHints: buClient && carpetOn ? buHints(docs.duties_input.buReversals, buMonth) : [],
     carpetRatios,
-    r42: { ...r42, enabled: r42On, tagged: r42Tagged, books: { e: Math.round(r42Books.e * 100) / 100, f: Math.round(r42Books.f * 100) / 100 } },
+    r42: { ...r42Out, enabled: r42On, tagged: r42Tagged, books: { e: Math.round(r42Books.e * 100) / 100, f: Math.round(r42Books.f * 100) / 100 } },
     sales: {
       rows: salesRows, partA, partATaxable: partA.t, partBTotal, partBByNature,
       total: salesTotal, auditReportTotal, auditDiff, byRate,
@@ -3242,6 +3347,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       prevExcess: addT(...payOutput.components.filter((c) => c.key === 'prevExcess').map((c) => c.value)),
       c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
       r86b: addT(...payOutput.components.filter((c) => c.key === 'r86b' || c.key === 'r86bInterest').map((c) => c.value)),
+      autoInterest: addT(tax(), ...[...payOutput.components, ...payInput.components].filter((c) => c.key in INTEREST_SIDE).map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,
       balance: ann3Balance,
     },
@@ -3254,6 +3360,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
         balance: ann3Balance,
       },
       notCarried: payNotCarried,
+      autoInterest,
       drc03Lines,
       drc03Tax: drc03TaxOnce(drc03Lines, { lessItc: drc03LessItc }),
     },

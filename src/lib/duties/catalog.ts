@@ -239,6 +239,9 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['set_signin_places', 'security', 'critical', 'Set how many computers a person may use', null, FA, 'Let a person stay signed in on more than one computer at a time (User Control → Sign-in security)'],
   // Annual return: seeded by 20261231190000_annual_return_rule4243_override.sql
   ['override_annual_rule4243', 'annual', 'critical', 'Override Rule 42 / 43 reversal', 'module_annual_return', FA, "Type the year's final Rule 42 / 43 ITC reversal over the computed one, with a reason; it goes to GSTR-9 7C / 7D, Payables and interest"],
+  // Annual return: seeded by 20270101120000_annual_return_interest_overrides.sql
+  ['exclude_annual_interest', 'annual', 'sensitive', 'Leave out an interest line', 'module_annual_return', FA_GM, 'Leave an interest u/s 50 line out of Payables of a GSTR-9 / 9C working for good, with a reason, or bring it back; it stays out through every recalculation and pull'],
+  ['amend_annual_interest', 'annual', 'sensitive', 'Amend an interest amount', 'module_annual_return', FA_GM, 'Type the amount of an interest u/s 50 line of Payables of a GSTR-9 / 9C working over the one worked out, with a reason, or take it off; it stands through every recalculation and pull'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

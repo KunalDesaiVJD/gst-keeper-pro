@@ -221,6 +221,22 @@ is('5 nor who closed a year', seen(client).text.includes('Reviewer C'), false);
 const off = X.P.buildWorkingPapers(input({ workings: X.E.computeWorkings(d, { ...ctx, no9c: true }) })).papers.map((p) => p.ref);
 is('5 no GSTR-9C: only its papers go', refs.filter((r) => !off.includes(r)), ['C3', 'D2', 'D2B', 'D2A']);
 
+// 6. Interest the working finds, and what a person decided on it (docs §81).
+const head = (i, c) => ({ i, c, s: c, x: 0 });
+const r3b = (period, filedOn, o = {}) => ({ period, filedOn, outTax: head(0, 0), rcm: head(0, 0), interestPaid: head(0, 0), lateFee: 0, cashPaid: 0, ...o });
+const ov = (line, action, amount) => ({ line, action, amount, reason: `Agreed with the client on ${line}`, computed: head(0, 0), byName: 'Partner D', at: AT });
+const ictx = { ...ctx, interestTo: '2026-12-31', interestSrc: { cash: null, credit: null, readAt: AT,
+  returns: [r3b('05/2025', '2025-07-10', { outTax: head(0, 50000), cashPaid: 100000 }), r3b('06/2025', '2025-07-20', { interestPaid: head(0, 11.37) })] } };
+const withInt = (interestOverrides) => build({ workings: X.E.computeWorkings(d, { ...ictx, interestOverrides }) });
+const plain = withInt({});
+const e1 = (ps) => cellsOf(ps.find((p) => p.ref === 'E1'));
+is('6 the late GSTR-3B, the interest it paid and what it rests on', [/May 2025 GSTR-3B filed 20 day/, /Less: interest paid in the Jun 2025 GSTR-3B/, /Cash ledger not pulled/, /rule 88B\(1\)/, /Interest u\/s 50\(3\) on excess ITC, at most/].filter((re) => !re.test(e1(plain).text)).map(String), []);
+is('6 on Annexure-3', /INTEREST u\/s 50 ON LATE GSTR-3BS/.test(cellsOf(plain.find((p) => p.ref === 'C4')).text), true);
+const done = withInt({ late3bInterest: ov('late3bInterest', 'exclude', null), r42Interest: ov('r42Interest', 'amend', head(0, 77.31)) });
+is('6 what was left out or amended, by whom and why', ['Left out by Partner D', 'Amount amended by Partner D', 'Agreed with the client on late3bInterest', 'Agreed with the client on r42Interest', 'left out by the firm, see below'].filter((t) => !e1(done).text.includes(t)), []);
+is('6 the amended amount is the one used', e1(done).nums.includes(77.31), true);
+is('6 a client is not told who', e1(build({ audience: 'client', workings: X.E.computeWorkings(d, { ...ictx, interestOverrides: { late3bInterest: ov('late3bInterest', 'exclude', null) } }) })).text.includes('Partner D'), false);
+
 if (outDir) {
   mkdirSync(outDir, { recursive: true });
   const x = await X.buildWorkbook(input());

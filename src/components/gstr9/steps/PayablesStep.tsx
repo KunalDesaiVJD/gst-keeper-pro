@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ExternalLink, HandCoins, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
-import { drc03Available, drc03MatchesFY, PAYABLE_EPS, SIDE_LABEL, type PayableSide } from '@/lib/gstr9/payables';
+import { drc03Available, drc03InterestLeft, drc03MatchesFY, PAYABLE_EPS, SIDE_LABEL, type PayableSide } from '@/lib/gstr9/payables';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { SectionCard } from '../ui';
@@ -14,6 +14,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { fmtWhen, rupees, sumTax, useGoToStep } from '../overview/steps';
 import PayableAlert from '../payables/PayableAlert';
 import PayableDisclosure from '../payables/PayableDisclosure';
+import InterestWaiting from '../payables/InterestWaiting';
 import { InterestDateField } from '../reco/InterestWorking';
 import SetOffDialog from '../payables/SetOffDialog';
 import SetOffRegister from '../payables/SetOffRegister';
@@ -122,7 +123,7 @@ const PayablesStep: React.FC = () => {
         )}
       </div>
 
-      <InterestDateField className="rounded-md border border-border bg-muted/30 px-3 py-1.5" defaultNote="Not entered: Rules 42 / 43 run to the due date of the true-up return, Rule 86B to 31 December after the year." />
+      <InterestDateField className="rounded-md border border-border bg-muted/30 px-3 py-1.5" defaultNote="Not entered: Rules 42 / 43 run to the due date of the true-up return, everything else to 31 December after the year." />
       {/* 1 and 2: the disclosure, side by side on a wide screen; each table keeps its own horizontal scroll. */}
       <div id="payables-disclosure" className="grid scroll-mt-24 grid-cols-1 gap-3 2xl:grid-cols-2">
         {(['output', 'input'] as PayableSide[]).map((side, i) => (
@@ -145,10 +146,11 @@ const PayablesStep: React.FC = () => {
           </SectionCard>
         ))}
       </div>
+      <InterestWaiting />
       <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
         <span>
           Recomputed live from the current workings: <button type="button" className="text-primary hover:underline" onClick={() => go('annexures')}>Annexure-3</button> (clause 9, RCM, excess ITC, other payments),
-          ITC reco › Rule 42/43 (reversal still due and its interest u/s 50), Sales › Capital goods sold (s.18(6)) and the set-off register; an “other payment” is disclosed on the side chosen for it in Annexure-3.
+          ITC reco › Rule 42/43 (reversal still due and its interest u/s 50), Sales › Capital goods sold (s.18(6)), the filed GSTR-3Bs and both ledgers as pulled (interest u/s 50) and the set-off register; an “other payment” is disclosed on the side chosen for it in Annexure-3.
         </span>
         <span>
           Set-offs, DRC-03s and the capital goods register read {liveReadAt ? `at ${liveReadAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'at load'}.
@@ -225,7 +227,7 @@ const PayablesStep: React.FC = () => {
                   </thead>
                   <tbody>
                     {fyDrc03s.map((d) => {
-                      const left = sumTax(drc03Available(d, setOffs));
+                      const left = sumTax(drc03Available(d, setOffs)) + drc03InterestLeft(d, setOffs);
                       return (
                         <tr key={d.id} className="align-top">
                           <td className="border-b px-2 py-1.5">
@@ -235,7 +237,7 @@ const PayablesStep: React.FC = () => {
                           </td>
                           <td className="border-b px-2 py-1.5">{d.cause ?? '—'}<div className="text-[11px] text-muted-foreground">{d.section ?? ''}</div></td>
                           {HEADS.map(([h]) => <td key={h} className="border-b px-2 py-1.5 text-right tabular-nums">{fmtMoney(d.tax[h])}</td>)}
-                          <td className="border-b px-2 py-1.5 text-right tabular-nums">{fmtMoney(sumTax(d.tax))}</td>
+                          <td className="border-b px-2 py-1.5 text-right tabular-nums">{fmtMoney(sumTax(d.tax))}{d.interest > 0 && <div className="text-[11px] text-muted-foreground">+ interest {fmtMoney(d.interest)}</div>}</td>
                           <td className="border-b px-2 py-1.5 text-right font-medium tabular-nums">{fmtMoney(left)}</td>
                           <td className="border-b px-2 py-1.5">
                             {left <= PAYABLE_EPS ? <Badge variant="success" className="text-[10px] font-medium">Fully used</Badge> : <span className="text-muted-foreground">{d.status ?? '—'}</span>}
