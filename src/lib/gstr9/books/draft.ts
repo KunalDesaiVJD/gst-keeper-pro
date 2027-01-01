@@ -1,4 +1,4 @@
-// The GSTR-9 / 9C draft worked from a client's Tally books (docs/GSTR9_9C_WORKINGS.md §84).
+// The GSTR-9 / 9C draft worked from a client's Tally books (docs/GSTR9_9C_WORKINGS.md §85).
 // Pure: the same books and the same answers always give the same draft. Every figure is a sum of Tally entries; what the
 // entries do not settle becomes a question for a person, never a guess. Writing it into the working is apply.ts.
 import { FY_MONTHS, type ExpenseHead, type MonthKey, type NonTaxNature, type NonTaxRow, type PurchaseRow, type RcmCategory, type RcmItcTable, type SalesRow, type OutwardCategory, type SupplyType, type TaxIn } from '../types';

@@ -1,4 +1,4 @@
--- GSTR-9 / 9C prepared from Tally (docs/GSTR9_9C_WORKINGS.md §84): the draft and its one undo, what the client's
+-- GSTR-9 / 9C prepared from Tally (docs/GSTR9_9C_WORKINGS.md §85): the draft and its one undo, what the client's
 -- ledgers were answered to be (kept for the years after), the switch, and how long Tally entries are kept.
 --
 -- Needs 20270102100000. Safe to run twice. Names no address, firm or row id.

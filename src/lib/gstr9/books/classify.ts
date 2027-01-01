@@ -1,4 +1,4 @@
-// What a Tally ledger is, for the GSTR-9 / 9C draft (docs/GSTR9_9C_WORKINGS.md §84). Pure: names, groups and Tally's own tax head only.
+// What a Tally ledger is, for the GSTR-9 / 9C draft (docs/GSTR9_9C_WORKINGS.md §85). Pure: names, groups and Tally's own tax head only.
 import type { ExpenseHead, NonTaxNature } from '../types';
 import type { BooksLedger } from './books';
 

@@ -1,4 +1,4 @@
-// Prepare 9/9C from Tally: reading the entries, keeping the answers, writing the draft (docs/GSTR9_9C_WORKINGS.md §84).
+// Prepare 9/9C from Tally: reading the entries, keeping the answers, writing the draft (docs/GSTR9_9C_WORKINGS.md §85).
 // What the draft is: draft.ts. What it may change: apply.ts. Who may: annual_draft_apply in the database.
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';

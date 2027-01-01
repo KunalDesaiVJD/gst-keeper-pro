@@ -1,4 +1,4 @@
-// Putting the Tally draft into a working, and taking it out again (docs/GSTR9_9C_WORKINGS.md §84). Pure.
+// Putting the Tally draft into a working, and taking it out again (docs/GSTR9_9C_WORKINGS.md §85). Pure.
 //
 // The draft fills blanks and its own earlier figures, nothing else. A figure a person typed, or changed after the draft,
 // stays, and the Tally figure is listed beside it. Undo takes off only what the draft wrote and nobody changed since.

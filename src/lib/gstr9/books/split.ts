@@ -1,4 +1,4 @@
-// Which rate each ledger of one Tally entry bears (docs/GSTR9_9C_WORKINGS.md §84). Only what the figures themselves prove:
+// Which rate each ledger of one Tally entry bears (docs/GSTR9_9C_WORKINGS.md §85). Only what the figures themselves prove:
 // one rate that gives the tax, or one way alone of giving it. Anything else is undecided, never shared out by guess.
 export interface Heads { i: number; c: number; s: number; x: number }
 export interface Share extends Heads { ledger: string; base: number; rate: number | null }

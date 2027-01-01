@@ -22,7 +22,7 @@ const num = 'text-right tabular-nums whitespace-nowrap';
 const box = 'max-h-[55vh] overflow-auto rounded-md border';
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
-/** Portal data › Prepare 9/9C: fill the blanks from Tally, answer what Tally does not settle, undo (§84). */
+/** Portal data › Prepare 9/9C: fill the blanks from Tally, answer what Tally does not settle, undo (§85). */
 export const PrepareSection: React.FC = () => {
   const { docs, financialYear } = useWorkspace();
   const confirm = useConfirm();

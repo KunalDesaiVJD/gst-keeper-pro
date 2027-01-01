@@ -8,6 +8,8 @@ import type { HelpFix } from '@/lib/gstr9/help';
 import type { HelpItem } from '@/lib/gstr9/helpCase';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { RemarkGuideNote, RemarkRulesNote } from '../remarks/RemarkRules';
 import { useWorkspace } from '../WorkspaceContext';
 import { RemarkReplace } from '../reco/RemarkReplace';
 import type { HelpOpened } from './HelpProvider';
@@ -56,7 +58,7 @@ export const FixLine: React.FC<{ fix: HelpFix; phone?: boolean }> = ({ fix: f, p
 
 /** A person's own words, in place: the GSTR-9C remark (never worded by the app or the AI) or another remark for a GSTR-9 line. */
 export const HelpRemark: React.FC<{ item: HelpItem; phone?: boolean }> = ({ item, phone }) => {
-  const { workings: w, docs, justify, canEditReasons } = useWorkspace();
+  const { workings: w, docs, justify, canEditReasons, financialYear } = useWorkspace();
   const d = item.lineKey ? w.diffs.find((x) => x.key === item.lineKey) : undefined;
   const link = d ? GSTR9C_LINKED_REASONS[d.key] : undefined;
   const saved = d?.justification?.text?.trim() || (link ? (docs.gstr9c[link.field] ?? '').trim() : '');
@@ -67,11 +69,13 @@ export const HelpRemark: React.FC<{ item: HelpItem; phone?: boolean }> = ({ item
   if (!d) return null;
   if (item.remark === 'reason') return <RemarkReplace phone={phone} verdict={{ remark: { id: d.key, label: item.title }, ready: '' } as never} />;
   if (item.remark !== 'person' || !canEditReasons) return null;
-  const why = !text.trim() ? null : blanksWhy(text);
+  const why = !text.trim() ? null : remarkStop(d.key, text, financialYear) ? 'This remark is not accepted on GSTR-9C.' : blanksWhy(text);
   const same = text.trim() === saved && !d.open;
   return (
     <div className="space-y-1.5">
       <Textarea value={text} rows={2} aria-label={`Your remark for ${item.title}`} placeholder="Write why, in your own words" onChange={(e) => setText(e.target.value)} className={phone ? 'text-[16px]' : 'text-sm'} />
+      <RemarkRulesNote lineKey={d.key} remark={text} onTakeOut={setText} phone={phone} />
+      <RemarkGuideNote lineKey={d.key} phone={phone} />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" disabled={!text.trim() || !!why || same} className={phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs'}
           onClick={() => { justify(d.key, text.trim(), d.diff); toast.success(link ? `Saved on ${link.line} and Table ${link.table}.` : 'Saved.'); }}>Save remark</Button>

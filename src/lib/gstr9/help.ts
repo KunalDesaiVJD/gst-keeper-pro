@@ -575,7 +575,7 @@ function lineFindings({ docs, workings: w, remarkFloors }: HelpInput): HelpFindi
     const remark: HelpFinding['remark'] = d.mustTie || d.key === 'pay.balance' || d.key === 'itc.t13' ? undefined : nineC ? 'person' : 'reason';
     const base = { id: `line.${d.key}`, step: d.step, lineKey: d.key, amount: big(d), fixes: lineFixes(docs, d), remark };
     if (d.open) {
-      const why = d.mustTie ?? (text && hasBlanks(text) ? 'A detail in [brackets] was never filled in the saved remark.' : d.remarkMissing ? `GSTR-9C ${d.remarkMissing} is blank. A person writes the reason there.`
+      const why = d.mustTie ?? d.stopped ?? (text && hasBlanks(text) ? 'A detail in [brackets] was never filled in the saved remark.' : d.remarkMissing ? `GSTR-9C ${d.remarkMissing} is blank. A person writes the reason there.`
         : d.remarkDiffers ? `${d.remarkDiffers} say two different things. Keep one wording.`
           : d.stale ? 'The difference changed after its reason was written.'
             : d.bvp?.problem && text ? d.bvp.problem : 'It has no reason yet.');

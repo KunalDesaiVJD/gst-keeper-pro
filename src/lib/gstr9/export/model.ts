@@ -82,7 +82,7 @@ export interface PaperExtras {
   books?: { read: BooksRead; ledgers: BooksLedger[] } | null;
   /** Portal data › Papers: the supporting papers, and what was not read of each (§83). */
   papers?: Array<Omit<Paper, 'path'>> | null;
-  /** Portal data › Prepare 9/9C: the draft put into the working from Tally (§84). */
+  /** Portal data › Prepare 9/9C: the draft put into the working from Tally (§85). */
   draft?: DraftRow | null;
   steps?: Array<{ key: StepKey; label: string; tone: string; detail: string }>;
   /** Portal data › GSTR-9 vs GSTR-1 / 3B. */

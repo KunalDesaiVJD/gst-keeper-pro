@@ -25,13 +25,14 @@ import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { RemarkGuideNote, RemarkRulesNote } from '@/components/gstr9/remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { typedAmount, useT13Import } from '@/components/gstr9/reco/useT13Import';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
-import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type PayableSideWorking, type StepKey } from '@/lib/gstr9/engine';
+import { diffStatus, explainedWords, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type PayableSideWorking, type StepKey } from '@/lib/gstr9/engine';
 import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
 import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
@@ -477,7 +478,7 @@ const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) =
   const tally = tallyLine(d, w.tolerance);
   return (
     <ListRow onClick={onOpen} title={d.label}
-      sub={text ? `“${text}”` : d.explained && !d.requiresReason ? d.explained.text : `${d.aLabel} − ${d.bLabel}`}
+      sub={text ? `“${text}”` : d.explained && !d.requiresReason ? explainedWords(d) : `${d.aLabel} − ${d.bLabel}`}
       trailing={<span className="flex flex-col items-end gap-1"><span className="font-semibold">{inr(gapOf(d))}</span><ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge>{tally && tallyNeedsLook(tally) ? <ToneBadge tone="warn">{tally.short}</ToneBadge> : null}</span>} />
   );
 };
@@ -590,7 +591,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
       {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti) ? <div className="mt-1">{lastYearItcNote(w.dti)}</div> : null}</div> : null}
-      {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
+      {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{explainedWords(d)}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
       {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too${d.shared ? '.' : `: “${d.bvp?.said ?? ''}”`}` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
         : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: isItcLine(d.key) ? `${inr(Math.abs(boxOf(d)[h]))} ${itcAbove(d.key, boxOf(d)[h]) > 0 ? 'higher' : 'lower'} in 3B` : inr(boxOf(d)[h]), numeric: true }))} /> : null}
@@ -650,6 +651,8 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}
       <TallyNote d={d} remark={canWrite ? draft : d.justification?.text ?? ''} />
+      <RemarkRulesNote lineKey={d.key} remark={d.justification?.text ?? ''} phone />
+      <RemarkGuideNote lineKey={d.key} phone />
       {d.justification?.effect ? (
         <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.{heldByEffect(d.justification) && isSolved(d, w.tolerance) ? ` This difference is solved, but ${heldByEffect(d.justification)} still holds the effect: once it is undone the reason goes by itself.` : ''}</p>
       ) : null}

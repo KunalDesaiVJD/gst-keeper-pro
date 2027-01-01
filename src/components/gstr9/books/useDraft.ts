@@ -10,7 +10,7 @@ import { usePolicy } from '@/lib/policies';
 import { useWorkspace } from '../WorkspaceContext';
 import { useBooks } from './useBooks';
 
-/** Portal data › Prepare 9/9C, desktop and phone (docs/GSTR9_9C_WORKINGS.md §84). */
+/** Portal data › Prepare 9/9C, desktop and phone (docs/GSTR9_9C_WORKINGS.md §85). */
 export function useDraft() {
   const { client, financialYear: fy, flush, reload, readOnly } = useWorkspace();
   const { can } = useAuth();

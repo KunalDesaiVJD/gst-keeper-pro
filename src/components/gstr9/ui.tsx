@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { diffStatus, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/lib/gstr9/engine';
+import { diffStatus, explainedWords, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { saysWhy } from '@/lib/gstr9/itcStop';
@@ -24,6 +24,8 @@ import { headsNotAsked } from '@/lib/gstr9/yearTotal';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { RemarkGuideNote, RemarkRulesNote } from './remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
@@ -512,7 +514,7 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly: heldAll, canEditReasons, locked, frozen, reviewBlock, period, canUnlock, workings, update, docs } = useWorkspace();
+  const { justify, readOnly: heldAll, canEditReasons, locked, frozen, reviewBlock, period, canUnlock, workings, update, docs, financialYear } = useWorkspace();
   // A reason stays open after the sign-off to its duty (afterSignoff.ts); the figures (heldAll) do not.
   const readOnly = !canEditReasons;
   const { suggest } = useRemarkEffects();
@@ -547,7 +549,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
   const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts, workings.tolerance);
   /** Why Save is off, in words beside it. */
-  const saveWhy = (!draft.trim() ? null : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
+  const saveWhy = (!draft.trim() ? null : remarkStop(d.key, draft, financialYear) ? 'This remark is not accepted on GSTR-9C.' : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
   /** The remark of the same money elsewhere answers here: nothing to write, unless this line is to say something else. */
   const served = !!(d.shared?.closes || d.shared?.waits) && !text && !ownWords;
   /** What the box starts with: this line's own words, else those of the same money elsewhere that this line still asks to be picked. */
@@ -643,7 +645,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <Note tone="info">{lastYearItcNote(workings.dti)}</Note>}
         {d.explained && (
           <Note tone="info">
-            {d.explained.text} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
+            {explainedWords(d)} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
           </Note>
         )}
         {d.optional && !d.open && (
@@ -816,6 +818,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           aria-label="Justification"
         />
         <RemarkTallyNote line={d} remark={draft} />
+        <RemarkRulesNote lineKey={d.key} remark={draft} onTakeOut={readOnly ? undefined : setDraft} />
+        {!readOnly && <RemarkGuideNote lineKey={d.key} />}
         {!readOnly && (
           <SameAmountOffers line={d} draft={draft} onUse={(o) => {
             setDraft(o.text);

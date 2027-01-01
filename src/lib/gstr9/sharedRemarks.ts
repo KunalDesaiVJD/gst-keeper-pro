@@ -19,6 +19,7 @@ import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from './linkedReasons
 import { otherSides } from './otherSide';
 import { figuresIn } from './remarkTally';
 import { hasBlanks } from './remarkBlanks';
+import { remarkStop } from './remarkRules';
 import { cleanReasonText } from './reasonText';
 import { followsOthers, isResult, sameTypedMatter, TAX_HEADS, trace, type Atom, type Traced } from './causeTrace';
 import { isDeductedLine } from './sameMoney';
@@ -200,6 +201,8 @@ export interface ShareInput {
   tolerance: number;
   /** The books-vs-portal rules of the line for a reason given on another line; null = they accept it. */
   check: (d: DiffLine, j: Pick<Justification, 'text' | 'disposition' | 'split'>) => string | null;
+  /** The words may not stand on this GSTR-9C line (remarkRules.ts, docs §84). */
+  stopped?: (key: string, text: string) => boolean;
   /** The GSTR-9C reasons tables as typed. */
   tableText: (key: string) => string;
 }
@@ -247,6 +250,7 @@ function shareSame(diffs: DiffLine[], opts: ShareInput): void {
       const sources = direct ? [sourceOf(s)] : own(s) ? [] : behind(s, diffs, tol);
       if (!sources.length) return [];
       if (is9c && sources.some((x) => diffs.find((y) => y.key === x.key)?.justification?.ready)) return [];
+      if (is9c && sources.some((x) => opts.stopped?.(d.key, x.text))) return [];
       if (!sameMoney(d, mine, s, direct ? leftOf(s) : s.diff, tol)) return [];
       const j = sources.length === 1 ? diffs.find((x) => x.key === sources[0].key)?.justification ?? null : null;
       const text = sharedText({ sources });
@@ -314,6 +318,7 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
   });
   const rank = (d: DiffLine) => (a: Atom<Src>) => (a.month ? 4 : 0) + (a.part ? 2 : 0) + (isGstr9cLine(a.key) === isGstr9cLine(d.key) ? 0 : 1);
   const allowed = (d: DiffLine, a: Atom<Src>) => a.key !== d.key && !(isGstr9cLine(d.key) && a.from.standing && isReady(a.from.sources))
+    && !(a.from.standing && isGstr9cLine(d.key) && a.from.sources.some((x) => opts.stopped?.(d.key, x.text)))
     && !a.from.sources.some((x) => x.key === d.key);
   const find = (d: DiffLine, atoms: Array<Atom<Src>>): Traced<Src> | null => {
     const r = rank(d);
@@ -328,7 +333,7 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
     let changed = false;
     const atoms = standing();
     diffs.forEach((d) => {
-      if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance' || d.blanks) return;
+      if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance' || d.blanks || d.stopped) return;
       const mine = own(d);
       const is9c = isGstr9cLine(d.key);
       // A person's words on GSTR-9C go to the form as written: they are checked again by a person when the figures move.
@@ -387,7 +392,7 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
   diffs.forEach((d) => {
     if (!d.open || d.mustTie || d.informational || d.optional) return;
     const mine = own(d) || (isGstr9cLine(d.key) && opts.tableText(d.key).trim());
-    const t = !mine && !d.blanks && followsOthers(d.key) ? find(d, [...known, ...asked]) : null;
+    const t = !mine && !d.blanks && !d.stopped && followsOthers(d.key) ? find(d, [...known, ...asked]) : null;
     // A tax line closes only by an answer that says what happened to the tax, so it waits for no other kind.
     if (t?.whole && t.atoms.some((a) => !a.from.standing) && (!d.bvp || t.atoms.every((a) => !!a.from.line.bvp))) {
       const at = t.atoms.filter((a) => !a.from.standing).flatMap((a) => a.from.sources);
@@ -431,7 +436,7 @@ function namesAmount(text: string, d: DiffLine): boolean {
  * Remarks on lines with the same amount, for a person to use with one click (at most three). `same`: certainly the
  * same money, worded differently; else only the amount agrees.
  */
-export function sameAmountRemarks(diffs: DiffLine[], d: DiffLine, tolerance: number): Offer[] {
+export function sameAmountRemarks(diffs: DiffLine[], d: DiffLine, tolerance: number, financialYear = ''): Offer[] {
   const tol = tolerance + 1e-9;
   if (d.mustTie || d.informational || d.key === 'pay.balance' || biggest(d, d.diff) <= tol) return [];
   const mine = own(d) || sharedText(d.shared);
@@ -440,6 +445,7 @@ export function sameAmountRemarks(diffs: DiffLine[], d: DiffLine, tolerance: num
   diffs.forEach((s) => {
     if (s.key === d.key || !stands(s) || sameReason(own(s), mine) || out.some((o) => sameReason(o.text, own(s)))) return;
     if (isGstr9cLine(d.key) && s.justification?.ready) return;
+    if (remarkStop(d.key, own(s), financialYear)) return;
     const same = sameMoney(d, d.diff, s, s.diff, tolerance);
     const both = d.hasTax && s.hasTax ? TAX.every((h) => agree(d.diff[h], s.diff[h])) && TAX.some((h) => Math.abs(d.diff[h]) > tol)
       : d.hasTaxable && s.hasTaxable && agree(d.diff.t, s.diff.t) && Math.abs(d.diff.t) > tol;

@@ -1,4 +1,4 @@
-// The GSTR-9 / 9C draft from Tally (docs/GSTR9_9C_WORKINGS.md §84), on made-up books that must tie to the rupee.
+// The GSTR-9 / 9C draft from Tally (docs/GSTR9_9C_WORKINGS.md §85), on made-up books that must tie to the rupee.
 // node scripts/verify-annual-draft.mjs
 import { buildSync } from 'esbuild';
 import { fileURLToPath } from 'node:url';

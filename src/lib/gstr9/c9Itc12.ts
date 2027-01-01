@@ -63,17 +63,3 @@ export function reasonGivenUp(t: Tax, financialYear: string): string | null {
 /** The Table 13 text as filed: the working's own reason, then what a person wrote. */
 export const table13Text = (auto: string | null | undefined, typed: string | null | undefined): string =>
   [auto?.trim(), typed?.trim()].filter(Boolean).join('\n');
-
-/**
- * Table 13 also holds ITC reversed this FY and reclaimed in the next (GSTN FAQ 9), but 12A is already after
- * reversals, so 12C takes such ITC off a second time and 12F turns positive by it. The part of what is left of
- * 12F that this can explain, per head. A pointer for the person, never a figure of the form.
- */
-export function reclaimIn13(left: Tax, t13: Tax, suspendedNet: Tax, tolerance: number): Tax | null {
-  const out: Tax = { i: 0, c: 0, s: 0, x: 0 };
-  HEADS.forEach((h) => {
-    const v = Math.min(left[h], t13[h], suspendedNet[h]);
-    if (v > tolerance) out[h] = Math.round(v * 100) / 100;
-  });
-  return HEADS.some((h) => out[h] > 0) ? out : null;
-}

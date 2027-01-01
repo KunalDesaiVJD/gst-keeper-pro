@@ -3028,7 +3028,41 @@ or **Not read** (with the reason and what to do). **No figure of a working comes
 
 Check: `node scripts/verify-annual-papers.mjs`, database test `test_94h_annual_papers.sql`.
 
-## 84. Prepare 9/9C from Tally (Kunal, 1 Jan 2027; phase 3)
+## 84. What a GSTR-9C remark may and may not say (Kunal, 1 Jan 2027)
+
+Kunal: "CY ITC claimed in next FY shall never be part of 9C remarks since it is already indicated in 9 & 9c separately in
+specific tab. We have to keep restrictions in remarks section also what to enter & what not to enter." One rule behind all of
+it: what the form holds in a row of its own is not explained again in Tables 6, 8, 10, 13 or 15. `src/lib/gstr9/remarkRules.ts`
+decides (`checkRemark`, `remarkStop`); every door reads it, and any draft that writes remarks must ask it first.
+
+**Not accepted** (Save is off, the line stays open as "Not for a 9C remark", so Mark prepared is refused, and the portal JSON has an error):
+- this FY's ITC claimed in the next FY, in any of the five tables: GSTR-9 8C and 13, GSTR-9C 12C;
+- this FY's ITC reversed in the next FY's GSTR-3B: GSTR-9 Table 12, netted in 12C. Not when it was paid by DRC-03 or is a Rule 42 / 43 reversal.
+
+**Pointed out only** (a person decides): last year's ITC claimed this year in 13 or 15 (12B, whose reason the working writes);
+supplies or credit notes declared next FY in 6, 8 or 10 (GSTR-9 Tables 10 / 11); unbilled revenue, foreign exchange, trade
+discounts and deemed supplies in 6 or 8 (their own rows); RCM not paid in 13 or 15 (Table 10); ITC in 6 or 8.
+
+"What to write in Table n, and what not to" opens under each box (`REMARK_GUIDE`).
+
+**What the working does instead.** 14T compares GSTR-9 with the books by expense head and has no row for 12C, so ITC claimed next
+FY shows there by the form's own design. The part of 14T that is 12C (`reportedIn14`, per head, never more than 12C) needs no remark and
+only the rest is asked. 12F likewise for ITC suspended this year and claimed next year, which is in 12C but never was in 12A
+(`reportedIn12F`; it replaces the earlier pointer that asked for it as a Table 13 reason). The line says "Reported in 12C"; the
+words are on the screen and in the working papers, never in Table 13 or 15. So Table 15 may be blank while 14T is not nil: the
+government's utility does not stop on that, and the JSON tab says it is on purpose.
+
+**Doors.** The Table boxes, the difference line, Help, a shared remark and its offers, a twin line (the same words on a GSTR-9 line
+stay there and do not go to GSTR-9C), the exports (a remark that may not stand is marked) and the phone. GSTR-9's own lines are not
+restricted: "claimed next FY, Table 13" is the right answer there.
+
+**Which workings.** One locked before `C9_REMARK_FROM` is not opened again, but its JSON waits until the remark is corrected (the
+duty to edit reasons after the sign-off). On an open working a 14T remark that only said this goes by itself (§28).
+
+Words are read by rules, no AI: a time in the next FY tied to the nearest verb, negation respected ("not claimed"). "Claimed in
+April" with no year is not stopped, since it may be this FY's April. Checks: `node scripts/verify-gstr9c-remark-rules.mjs`.
+
+## 85. Prepare 9/9C from Tally (Kunal, 1 Jan 2027; phase 3)
 
 Portal data › **Prepare 9/9C** (and the same step on the phone) works the year's Tally entries (§82) into Sales, Purchases, Duties & Taxes and RCM. The engine computes the rest, as for typed
 figures. A person still answers, reviews, marks prepared, verifies and locks; **no GSTR-9C remark is written**, and nothing is filed.
