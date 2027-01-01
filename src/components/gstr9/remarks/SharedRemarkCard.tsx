@@ -8,6 +8,8 @@ import type { BvpDisposition } from '@/lib/gstr9/types';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { answersToo, otherSideWords, sameAmountRemarks, waitsWords, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { RemarkRulesNote } from './RemarkRules';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
@@ -77,7 +79,7 @@ export const OtherSideHint: React.FC<{ line: DiffLine; disp: BvpDisposition | nu
 };
 
 const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boolean; onLeave?: () => void }> = ({ source: x, line, phone, onLeave }) => {
-  const { workings: w, justify, canEditReasons } = useWorkspace();
+  const { workings: w, justify, canEditReasons, financialYear } = useWorkspace();
   const { suggest } = useRemarkEffects();
   const goFig = useGoFigure();
   const [draft, setDraft] = useState<string | null>(null);
@@ -91,8 +93,9 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boo
       <div className="space-y-1.5" {...(isGstr9cLine(x.key) || isGstr9cLine(line.key) ? PERSON_ONLY : {})}>
         <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} autoFocus aria-label={`Remark: ${x.label}`} className={cn('bg-background', phone ? 'text-base' : 'text-xs')} />
         <RemarkTallyNote line={d} remark={draft} />
+        <RemarkRulesNote lineKey={d.key} remark={draft} onTakeOut={setDraft} phone={phone} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!blanksWhy(draft)}
+          <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!blanksWhy(draft) || !!remarkStop(d.key, draft, financialYear)}
             onClick={() => { justify(d.key, draft.trim(), d.diff); suggest(d, draft); setDraft(null); }}>Save everywhere</Button>
           <Button type="button" size="sm" variant="ghost" className={small} onClick={() => setDraft(null)}>Cancel</Button>
           {blanksWhy(draft) && <span role="status" className="text-destructive">{blanksWhy(draft)}</span>}
@@ -123,7 +126,7 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boo
 /** Remarks on lines with the same amount, one press from being this line's. Never filled by itself. */
 export const SameAmountOffers: React.FC<{ line: DiffLine; draft: string; onUse: (o: Offer) => void; phone?: boolean }> = ({ line, draft, onUse, phone }) => {
   const { workings: w } = useWorkspace();
-  const offers = sameAmountRemarks(w.diffs, line, w.tolerance).filter((o) => o.text.trim() !== draft.trim());
+  const offers = sameAmountRemarks(w.diffs, line, w.tolerance, w.ctx.financialYear).filter((o) => o.text.trim() !== draft.trim());
   if (!offers.length) return null;
   return (
     <div className={cn('space-y-1.5', phone ? 'text-[13px]' : 'text-[11px]')}>

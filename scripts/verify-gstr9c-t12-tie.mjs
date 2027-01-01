@@ -120,15 +120,17 @@ const lineOf = (w, k = 'gstr9c.12F') => w.diffs.find((x) => x.key === k);
   is('5 verified follows', R.c9Itc12LegacyFor({ status: 'in_progress', locked_at: null }), false);
 }
 
-// 6. Suspended this year, reclaimed next year: pointed to, no figure moved.
+// 6. Suspended this year, reclaimed next year: already in 12C, so never a remark (docs §84); no figure moved.
 {
   const d = make({ books: 10000, prev: 0, claimed: 10000, next: 400 });
   d.duties_input.months.may.suspRev = tx(400);
   const w = E.computeWorkings(d, ctx);
   is('6 12A is after the reversal', w.gstr9c.t12.A.c, 9600);
   is('6 12C as reported', w.gstr9c.t12.C.c, 400);
-  is('6 pointer', w.gstr9c.itc12.reclaimIn13?.c, 400);
-  is('6 12F still needs a reason', lineOf(w).open, true);
+  is('6 12F as on the form', w.gstr9c.t12.F.c, 400);
+  is('6 said to be reported in 12C', /400\.00.*already reported in GSTR-9 Table 13 and GSTR-9C 12C/.test(lineOf(w).explained?.reported ?? ''), true);
+  is('6 12F needs no reason', lineOf(w).open, false);
+  is('6 nothing filed in Table 13 for it', w.gstr9c.t13Reasons, '');
 }
 
 // 7. ITC claimed above the books and reversed next FY (Table 12) is netted in 12C.
