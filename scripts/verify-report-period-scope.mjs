@@ -203,7 +203,7 @@ await section('two years picked', async (g) => {
   const none = recorder({ periodScope: 'fy' }, annualOf, { '03/2026': 'a', '04/2026': 'b' });
   let err = '';
   try { await M.buildForPeriods(none.report, ['03/2026', '04/2026'], 'c'); } catch (e) { err = e.message; }
-  check(g, 'neither year built: the error names each year', err === 'FY 2025-26: a  FY 2026-27: b', err);
+  check(g, 'neither year built: the error names each year', err.replace(/\s+/g, ' ') === 'FY 2025-26: a FY 2026-27: b', err);
 });
 
 // ── 2b. Two years: each year's own word kept, named by its year ────────────
@@ -355,10 +355,10 @@ await section('catalog', async (g) => {
   const expected = ['sus-one', 'cred-one', 'gstr3b-annual-summary', 'credit-reversal-reclaim-statement', 'rcm-liability-itc-ledger',
     'gstr2a-vs-gstr8a-reco', 'gstr2b-vs-gstr8a-reco', 'gstr8a-vs-gstr2a-vs-gstr2b-reco', 'vendor-gstin-risk',
     'credit-ledger-transaction-detail', 'liability-ledger', 'cash-ledger', 'credit-and-liability-statement',
-    'gstr1-documents-full-year'];
-  check(g, `the fourteen whole-year reports: ${expected.join(', ')}`, same([...fy].sort(), [...expected].sort()), JSON.stringify(fy));
+    'gstr1-documents-full-year', 'einvoice-vs-gstr1-full-year', 'liability-register-part-2', 'blocked-credit-86a', 'gstr9-as-filed', 'annual-return-pull-status'];
+  check(g, `the nineteen whole-year reports: ${expected.join(', ')}`, same([...fy].sort(), [...expected].sort()), JSON.stringify(fy));
   const pulls = M.REPORTS_CATALOG.filter((r) => r.periodScope === 'fy' && r.pull);
-  check(g, 'their Pull still asks for the months picked (needsMonth unchanged)', pulls.length === 12 && pulls.every((r) => r.pull.needsMonth === true), JSON.stringify(pulls.map((r) => [r.key, r.pull.needsMonth])));
+  check(g, 'their Pull still asks for the months picked (needsMonth unchanged)', pulls.length === 15 && pulls.every((r) => r.pull.needsMonth === true), JSON.stringify(pulls.map((r) => [r.key, r.pull.needsMonth])));
 });
 
 // ── Report ──────────────────────────────────────────────────────────────────

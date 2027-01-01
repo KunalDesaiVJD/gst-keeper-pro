@@ -18,11 +18,16 @@
 // month it closes.
 
 import { supabase } from '@/integrations/supabase/client';
-import type { ReportTable } from './allClientsReports';
+import type { ReportSheet, ReportTable, RowKind, RowTone } from './allClientsReports';
 import { fyMonthsForKey, formatMonthLabel } from './allClientsReports';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { readOptional } from '@/lib/optionalColumns';
 import { withNotes } from './pullState';
+import { pulledMonths } from '@/lib/gstr9/interestLoad';
+import { ledgerMonths, ledgerStateWords, notPulled } from '@/lib/gstr9/ledgerMonths';
+import { periodNo } from '@/lib/gstr9/gstr3bDue';
+import type { LedgerRow } from '@/lib/gstr9/ledgerBalance';
+import { todayIST } from '@/lib/gstr9/filedStatus';
 import { creditLedgerDetails, orderLedger, readCreditLedgerText, type LedgerLine, type LedgerOrderOptions, type UnsettledDay } from './ledgerOrder';
 
 interface ClientLite { id: string; name: string; gstin: string; }
@@ -80,6 +85,42 @@ const splitFailed = <R extends { period_month: string; description: string | nul
   };
 };
 
+// ─────────────────── Month-wise balance ───────────────────────────────────
+
+export const MONTH_SHEET = 'Month-wise balance';
+
+/**
+ * Opening, in, out and closing of each month to date, as the entries prove them:
+ * a month nothing moved in reads "No entries", one never pulled "Not pulled"
+ * (the same reading as the interest on GSTR-9 / 9C Payables, ledgerMonths.ts).
+ */
+const monthSheet = async (area: 'cash_ledger' | 'credit_ledger', clientId: string, months: string[], rows: LedgerRow[]): Promise<ReportSheet> => {
+  const now = Number(todayIST().slice(0, 7).replace('-', ''));
+  const list = ledgerMonths(rows, months.filter((m) => periodNo(m) <= now), await pulledMonths(area, clientId));
+  const first = list.find((m) => m.opening !== null);
+  const last = [...list].reverse().find((m) => m.closing !== null);
+  const whole = !!list.length && list.every((m) => m.state === 'held' || m.state === 'none');
+  const sum = (k: 'credits' | 'debits') => Math.round(list.reduce((a, m) => a + m[k], 0) * 100) / 100;
+  const tones = list.map((m): RowTone | null => (m.state === 'held' ? 'good' : m.state === 'none' ? 'info' : m.state === 'not_pulled' ? 'warn' : 'bad'));
+  const gone = notPulled(list);
+  return {
+    name: MONTH_SHEET, title: 'Month-wise opening and closing balance',
+    headers: ['Month', 'Opening', 'Credited', 'Debited', 'Closing', 'Entries', 'Status'],
+    rows: [
+      ...list.map((m): (string | number)[] => {
+        const unread = m.state === 'not_pulled' || m.state === 'failed';
+        return [formatMonthLabel(m.period), m.opening ?? '', unread ? '' : m.credits, unread ? '' : m.debits, m.closing ?? '', unread ? '' : m.entries, ledgerStateWords(m) || 'Held'];
+      }),
+      // A total over a gap would read as the year's own.
+      ...(whole ? [['TOTAL', first?.opening ?? '', sum('credits'), sum('debits'), last?.closing ?? '', list.reduce((a, m) => a + m.entries, 0), '']] : []),
+    ],
+    rowKinds: [...list.map((): RowKind => 'data'), ...(whole ? ['total' as RowKind] : [])],
+    rowTones: [...tones, ...(whole ? [null] : [])], toneColumn: 6,
+    columnWidths: [14, 16, 16, 16, 16, 10, 44],
+    notes: ['All heads together, as the portal shows its total balance.', ...(gone.length ? [`Not pulled: ${gone.map(formatMonthLabel).join(', ')}. No balance is assumed for ${gone.length === 1 ? 'it' : 'them'}.`] : [])],
+  };
+};
+
 // ─────────────────── Credit Ledger (full transaction detail) ──────────────
 
 interface CreditRow {
@@ -127,6 +168,11 @@ export const buildCreditLedgerTransactionsReport = async (clientId: string, anyM
   });
   tableRows.push(['', '', 'NET (Credit − Debit)', '', '', tot.i, tot.c, tot.s, tot.x, '']);
 
+  const byMonth = await monthSheet('credit_ledger', clientId, months, order.lines.map((l): LedgerRow => ({
+    date: l.date ? l.date.slice(0, 10) : null, month: l.row.period_month, debit: !!l.row.is_debit, amount: l.amount,
+    // No running balance read: the month is never called proved.
+    balance: l.balance ?? NaN, text: l.row.description ?? '', pulledAt: null,
+  })));
   const note = unsettledNote(order.unsettled);
   return {
     title: 'Credit Ledger (Transaction Detail)',
@@ -137,6 +183,7 @@ export const buildCreditLedgerTransactionsReport = async (clientId: string, anyM
     rows: tableRows,
     fileNameBase: `Credit_Ledger_Detail_${fileSafe(client.name)}_${fyLabel.replace(/\s+/g, '_')}`,
     columnWidths: [14, 10, 40, 13, 20, 14, 14, 14, 12, 16],
+    extraSheets: [byMonth],
   };
 };
 
@@ -205,7 +252,7 @@ const WIDE_WIDTHS = [11, 12, 34, 10, 20, 14, 14, 14, 14, 12, 12, 12, 12, 12, 14]
 
 const buildRegister = async (
   clientId: string, anyMonthInFy: string,
-  spec: { table: 'gst_liability_ledger_entries' | 'gst_cash_ledger_entries'; title: string; file: string; empty: (client: string, fy: string) => string; options: LedgerOrderOptions },
+  spec: { table: 'gst_liability_ledger_entries' | 'gst_cash_ledger_entries'; title: string; file: string; area?: 'cash_ledger'; empty: (client: string, fy: string) => string; options: LedgerOrderOptions },
 ): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
   const { fyLabel, months } = fyMonthsForKey(anyMonthInFy);
@@ -216,6 +263,9 @@ const buildRegister = async (
   const short = [...new Set(fetched.filter((r) => roleOf(r) === 'entry' && !hasExtras(r)).map((r) => r.period_month))];
 
   const order = orderRegisterRows(fetched, spec.options);
+  const byMonth = spec.area ? await monthSheet(spec.area, clientId, months, order.lines.map((l): LedgerRow => ({
+    date: l.date ? l.date.slice(0, 10) : null, month: l.row.period_month, debit: l.row.is_debit, amount: l.amount, balance: l.balance ?? NaN, text: l.row.description ?? '', pulledAt: null,
+  }))) : null;
   const note = unsettledNote(order.unsettled);
   return {
     title: spec.title,
@@ -227,6 +277,7 @@ const buildRegister = async (
     rows: registerTableRows(order.lines.map((l) => l.row), wide),
     fileNameBase: `${spec.file}_${fileSafe(client.name)}_${fyLabel.replace(/\s+/g, '_')}`,
     columnWidths: wide ? WIDE_WIDTHS : REGISTER_WIDTHS,
+    ...(byMonth ? { extraSheets: [byMonth] } : {}),
   };
 };
 
@@ -255,6 +306,7 @@ export const CASH_ORDER: LedgerOrderOptions = { convention: 'credit-adds' };
 export const buildCashLedgerReport = (clientId: string, anyMonthInFy: string): Promise<ReportTable> => buildRegister(clientId, anyMonthInFy, {
   table: 'gst_cash_ledger_entries',
   title: 'Cash Ledger',
+  area: 'cash_ledger',
   file: 'Cash_Ledger',
   empty: (name, fy) => `No Cash Ledger entries on record for ${name} in ${fy}. Use "Pull" on this report: it fetches every month of the year not yet pulled.`,
   options: CASH_ORDER,

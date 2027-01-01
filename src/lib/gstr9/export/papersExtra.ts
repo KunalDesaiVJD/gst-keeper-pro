@@ -35,6 +35,7 @@ import { misnamedNonGst, MISNAMED_WHY, rowMessages, type RowMessage } from '../r
 import { T15_COLS, type T15Cell, type T15Key } from '../t15Portal';
 import { FY_MONTHS, R42_CLASS_DEFAULT, type DocKey, type MonthKey, type Tax, type ValTax } from '../types';
 import type { InterestLine } from '../interest50';
+import { interestPeriods, ledgerBook, ledgerMonthName, ledgerStateWords, type LedgerMonth } from '../ledgerMonths';
 
 // ─── Layout: a table of its own columns on a paper whose column widths are already set ──────────────
 
@@ -505,6 +506,22 @@ const SUPPLEMENT: Record<string, Sup> = {
     const I = c.x.interestDate;
     if (I?.interestTo) facts(s, p, 'Interest u/s 50', [['Runs up to', day(I.interestTo)], !c.forClient && I.setByName ? ['Date set by', `${I.setByName}${I.setAt ? ` on ${fmtDateTime(I.setAt)}` : ''}`] : null]);
     (['output', 'input'] as const).forEach((k) => interestLines(s, p, heads, `Interest in ${k === 'output' ? 'output' : 'input'} payables, line by line`, w.payables[k].components.flatMap((x) => x.lines ?? [])));
+    const A = w.payables.autoInterest;
+    if (A?.cashUsed.length) {
+      p.h2('Cash ledger balance used for each GSTR-3B filed late');
+      const g = new Grid(s, p, [['GSTR-3B', 14], ['DUE ON', 13], ['FILED ON', 13], ['TAX PAID IN CASH', 17], ['LOWEST BALANCE', 17], ['ON', 13], ['NO INTEREST ON', 17], ['REMARK', 30]]);
+      A.cashUsed.forEach((x) => g.data(ledgerMonthName(x.period), day(x.due), day(x.filed), x.cash, x.balance, day(x.on), x.balance === null ? null : x.used, x.why ?? ''));
+    }
+    if (A?.creditUsed) facts(s, p, 'Credit ledger balance tested for excess ITC', [['From, to', `${day(A.creditUsed.from)} to ${day(A.creditUsed.to)}`], ['Lowest balance (IGST, CGST, SGST)', A.creditUsed.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })], ['On', day(A.creditUsed.on)]]);
+    if (w.ctx.interestSrc) {
+      const book = ledgerBook(w.ctx.interestSrc, interestPeriods(fy(c), new Date(w.ctx.interestSrc.readAt)));
+      ([['Electronic cash ledger', book.cash], ['Electronic credit ledger', book.credit]] as Array<[string, LedgerMonth[]]>).forEach(([title, list]) => {
+        if (list.every((m) => m.state === 'not_pulled')) { p.note(`${title}: not pulled from the portal for any month of this span.`); return; }
+        p.h2(`${title}, running balance`);
+        const g = new Grid(s, p, [['MONTH', 14], ['OPENING', 17], ['CREDITED', 17], ['DEBITED', 17], ['CLOSING', 17], ['ENTRIES', 10], ['PULLED ON', 14], ['STATE', 34]]);
+        list.forEach((m) => g.data(ledgerMonthName(m.period), m.opening, m.credits, m.debits, m.closing, int(m.entries), day(m.pulledAt?.slice(0, 10)), ledgerStateWords(m) || 'Held'));
+      });
+    }
     const parts = [...w.payables.output.components, ...w.payables.input.components];
     const decided = parts.filter((x) => x.override);
     if (decided.length) {
