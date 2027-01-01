@@ -47,17 +47,36 @@ export function net12CText(t13: Tax, t12: Tax): string | null {
   return less ? `GSTR-9 Table 13 (${headsWords(t13) || 'nil'}) less Table 12 (${less})` : null;
 }
 
-/** The Table 13 reason for the part of 12F that is 12B, in the characters the 9C utility takes; null when 12B is nil. */
-export function reason12B(t: Tax, financialYear: string): string | null {
+/**
+ * The Table 13 reason for the part of 12F that is 12B, in the characters the 9C utility takes; null when 12B is nil.
+ * A minus is excess ITC of an earlier FY given back this year and is worded so (docs §86); `before`: locked with the old words.
+ */
+export function reason12B(t: Tax, financialYear: string, before = false): string | null {
   const words = headsWords(t);
   if (!words) return null;
-  return `ITC of earlier financial years claimed in FY ${financialYear} (${words}) is reported in Table 12B and in Table 6A1 of GSTR-9. Table 7J of GSTR-9 does not include it, so it appears in Table 12F.`;
+  const side = (k: 1 | -1): Tax => ({ i: Math.max(0, k * t.i), c: Math.max(0, k * t.c), s: Math.max(0, k * t.s), x: Math.max(0, k * t.x) });
+  const back = headsWords(side(-1));
+  if (before || !back) return `ITC of earlier financial years claimed in FY ${financialYear} (${words}) is reported in Table 12B and in Table 6A1 of GSTR-9. Table 7J of GSTR-9 does not include it, so it appears in Table 12F.`;
+  const claimed = headsWords(side(1));
+  return `Excess ITC of earlier financial years given back in FY ${financialYear} (${back}) is${claimed ? `, and ITC of earlier financial years claimed in it (${claimed}) is,` : ''} reported in Table 12B${claimed ? '' : ' as a minus'} and in Table 6A1 of GSTR-9. Table 7J of GSTR-9 does not include ${claimed ? 'either, so both appear' : 'it, so it appears'} in Table 12F.`;
 }
 
 /** What is left once the rest is named: ITC the person said, on 7J vs books, was not claimed and is given up. */
 export function reasonGivenUp(t: Tax, financialYear: string): string | null {
   const words = headsWords({ i: Math.abs(t.i), c: Math.abs(t.c), s: Math.abs(t.s), x: Math.abs(t.x) });
   return words ? `ITC of FY ${financialYear} in the books (${words}) was not claimed in the GSTR-3Bs and is given up.` : null;
+}
+
+/** ITC of the year a person said was claimed in the next FY, for Table 15: 14T has no row for it. */
+export function reasonClaimedNext(t: Tax, financialYear: string): string | null {
+  const words = headsWords({ i: Math.abs(t.i), c: Math.abs(t.c), s: Math.abs(t.s), x: Math.abs(t.x) });
+  return words ? `ITC of FY ${financialYear} in the books (${words}) was claimed in the next FY and is reported in Table 13 of GSTR-9 and Table 12C.` : null;
+}
+
+/** The same where a person said the ITC claimed above the books is paid back. */
+export function reasonPaidBack(t: Tax, financialYear: string): string | null {
+  const words = headsWords(t);
+  return words ? `ITC of FY ${financialYear} claimed in the GSTR-3Bs above the books (${words}) is paid back through Form GST DRC-03.` : null;
 }
 
 /** The Table 13 text as filed: the working's own reason, then what a person wrote. */

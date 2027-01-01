@@ -57,6 +57,7 @@ import { isYearTotalLine, splitWords } from '../bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from '../linkedReasons';
 import { checkRemark, remarkTableOf, reportedLead } from '../remarkRules';
 import { sharedOnPaper } from '../sharedRemarks';
+import { remarkView, walkOnPaper } from '../remarkView';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
   gatherRemarks, remarksForCell, rulesSummary, systemVariances, varianceByCode, varianceDigest, varianceTitle,
@@ -1692,8 +1693,8 @@ function differences(c: Ctx): WorkingPaper {
   // A one-step file lists that step's lines; Review & lock (and the full set) every line.
   const lines = diffLines(c);
   p.h1(`${lines.length === w.diffs.length ? 'EVERY DIFFERENCE LINE' : `DIFFERENCE LINES OF ${c.steps.map((k) => stepName(k, w.ctx.no9c)).join(', ').toUpperCase()}`} — a line needs a reason when any head exceeds ₹${w.tolerance}. Open lines: ${lines.filter((d) => d.open).length}.`);
-  const t = p.table([['STEP', 'LINE', 'DIRECTION', 'LEFT SIDE', 'RIGHT SIDE', 'VALUE DIFF', 'IGST', 'CGST', 'SGST', 'CESS', 'STATUS', 'JUSTIFICATION', 'REMARK FIGURES VS DIFFERENCE', 'EFFECT OF THE REMARK', 'NEXT FY', 'EFFECT STATUS', 'BY', 'WHEN', 'LINE KEY']], {
-    freeze: true, autoFilter: true, keyCols: 2, groups: [[2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]],
+  const t = p.table([['STEP', 'LINE', 'DIRECTION', 'LEFT SIDE', 'RIGHT SIDE', 'VALUE DIFF', 'IGST', 'CGST', 'SGST', 'CESS', 'STATUS', 'WHAT EXPLAINS IT', 'JUSTIFICATION', 'REMARK FIGURES VS DIFFERENCE', 'EFFECT OF THE REMARK', 'NEXT FY', 'EFFECT STATUS', 'BY', 'WHEN', 'LINE KEY']], {
+    freeze: true, autoFilter: true, keyCols: 2, groups: [[2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12, 13], [14, 15, 16], [17, 18, 19]],
   });
   lines.forEach((d) => {
     const j = d.justification;
@@ -1706,6 +1707,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
+      walkOnPaper(d, w.tolerance),
       d.bvp?.autoOffset ?? [explainedWords(d), d.bvp?.said, markReady(d.key, j), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
         (!j?.text?.trim() || d.shared?.closes) && !d.bvp?.said ? sharedOnPaper(d.shared, readyBehind(c.docs.justifications?.lines ?? {}, d) ? READY_SHARED : '', true) : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
@@ -2137,6 +2139,15 @@ function gstr9c(c: Ctx): WorkingPaper {
     const field = GSTR9C_LINKED_REASONS[diffKey]?.field;
     const shared = field ? W.sharedReasons[field] : '';
     r.data('', { v: typed || shared || '—', span: 7 });
+    // How much, why and what is left, as on the screen (docs §86); never in the filed table.
+    const line = w.diffs.find((x) => x.key === diffKey);
+    const walk = line ? remarkView(line, w.tolerance) : null;
+    if (walk?.causes.length) {
+      const words = (v: ValTax) => walk.columns.map((h) => `${h.label} ${INR.format(v[h.key])}`).join('   ');
+      r.data('Difference', { v: words(walk.diff), span: 7, muted: true });
+      walk.causes.forEach((x) => r.data(x.where, { v: `${x.label}: ${words(x.amount)}`, span: 7, muted: true }));
+      r.data('Left', { v: walk.open ? words(walk.left) : 'Nil', span: 7, muted: true });
+    }
     // What 12C already reports asks for no remark (docs §84): said here for the reader, never in the filed table.
     if (reported(diffKey)) r.data('', { v: `${reportedLead(w.diffs.find((x) => x.key === diffKey)!.explained!)}: ${reported(diffKey)}`, span: 7, italic: true, muted: true });
     const table = remarkTableOf(diffKey);

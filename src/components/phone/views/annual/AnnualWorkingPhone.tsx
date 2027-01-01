@@ -25,7 +25,8 @@ import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
-import { RemarkGuideNote, RemarkRulesNote } from '@/components/gstr9/remarks/RemarkRules';
+import { DiffWalk, MoreAbout, RemarkVerdictLine } from '@/components/gstr9/remarks/DifferencePanel';
+import { RemarkGuideNote } from '@/components/gstr9/remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
@@ -33,8 +34,8 @@ import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@
 import { typedAmount, useT13Import } from '@/components/gstr9/reco/useT13Import';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, explainedWords, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type PayableSideWorking, type StepKey } from '@/lib/gstr9/engine';
-import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
-import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove } from '@/lib/gstr9/bvpRule';
+import { BOX_NOTE, itcAgainst, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
+import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
@@ -316,7 +317,7 @@ const ItcAnswerPhone: React.FC = () => {
           {pick && canEditReasons && !(readOnly && pick === 'yes') ? (
             <>
               <NoteField label={pick === 'no' ? 'Why Table 13 differs' : 'Remark'} value={draft} onChange={setDraft} rows={3} />
-              {pick === 'no' && t13Line ? <TallyNote d={t13Line} remark={draft} /> : null}
+              {pick === 'no' && t13Line ? <RemarkVerdictLine line={t13Line} remark={draft} phone /> : null}
               {why ? <p className="text-xs text-muted-foreground">{why}</p> : null}
               <button type="button" disabled={!!why || (pick === a.answer && draft.trim() === a.remark.trim())} onClick={() => a.save(pick === 'yes', draft.trim())}
                 className="h-12 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save answer</button>
@@ -483,18 +484,6 @@ const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) =
   );
 };
 
-/** The remark's own figures against the difference as it is now (remarkTally.ts), as the desktop says it. A warning only. */
-const TallyNote: React.FC<{ d: DiffLine; remark: string }> = ({ d, remark }) => {
-  const { workings: w } = useWorkspace();
-  const t = tallyLine(d, w.tolerance, remark);
-  if (!t) return null;
-  return (
-    <div role="status" className={`rounded-xl px-3.5 py-3 text-[13px] ${tallyNeedsLook(t) ? 'bg-warning/20' : t.status === 'tallies' ? 'bg-success/15' : 'bg-muted'}`}>
-      {t.text}{t.hint ? ` ${t.hint}` : ''}
-    </div>
-  );
-};
-
 type DiffFilter = 'open' | 'reason' | 'remark' | 'all';
 
 const DiffsView: React.FC = () => {
@@ -588,16 +577,12 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       <KeyValueCard rows={[
         { label: d.aLabel, value: figure(d.a), numeric: true },
         { label: d.bLabel, value: figure(d.b), numeric: true },
-        { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
-      {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti) ? <div className="mt-1">{lastYearItcNote(w.dti)}</div> : null}</div> : null}
-      {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{explainedWords(d)}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
-      {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
+      {itcAgainst(d) ? <p className="px-1 text-[13px] font-medium">{itcAgainst(d)}</p> : null}
+      <DiffWalk line={d} phone />
+      {d.optional && !d.open ? <p className="px-1 text-[13px] text-muted-foreground">Optional: the year&apos;s total asks for the reason, less what the months explain.</p> : null}
       {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too${d.shared ? '.' : `: “${d.bvp?.said ?? ''}”`}` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
-        : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: isItcLine(d.key) ? `${inr(Math.abs(boxOf(d)[h]))} ${itcAbove(d.key, boxOf(d)[h]) > 0 ? 'higher' : 'lower'} in 3B` : inr(boxOf(d)[h]), numeric: true }))} /> : null}
-      {d.bvp?.box ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{BOX_NOTE}</div>
         : null}
-      {yearHeadNotes(d, w.tolerance).length ? <div role="note" className="flex flex-col gap-1 rounded-xl bg-muted px-3.5 py-3 text-[13px]">{yearHeadNotes(d, w.tolerance).map((n) => <div key={n}>{n}</div>)}</div> : null}
       {d.bvp?.notServed ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</div> : null}
       {d.shared && (!d.justification?.text?.trim() || d.shared.closes) ? <SharedRemarkCard line={d} phone /> : null}
       {sharedHere && !readOnly && !desk && !elsewhere ? <button type="button" className="min-h-[44px] text-left text-[13px] font-semibold text-primary" onClick={() => setOwnWords(true)}>Write a different remark here</button> : null}
@@ -639,10 +624,10 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       {canWrite ? (
         <>
           <div {...(isGstr9cLine(d.key) ? PERSON_ONLY : {})}><NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} /></div>
-          <SameAmountOffers line={d} draft={draft} phone onUse={(o) => {
+          {!draft.trim() ? <SameAmountOffers line={d} draft={draft} phone onUse={(o) => {
             setDraft(o.text);
             if (d.bvp && !split && !disp && o.disposition && options.some((x) => x.key === o.disposition)) setDisp(o.disposition);
-          }} />
+          }} /> : null}
           {lapseNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{lapseNote(d, disp, split, draft)}</p> : null}
           {prevYearNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{prevYearNote(d, disp, split, draft)}</p> : null}
           {saveWhy ? <p role="status" className="text-xs text-muted-foreground">{saveWhy}</p> : null}
@@ -650,9 +635,14 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       ) : d.justification?.text ? (
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}
-      <TallyNote d={d} remark={canWrite ? draft : d.justification?.text ?? ''} />
-      <RemarkRulesNote lineKey={d.key} remark={d.justification?.text ?? ''} phone />
-      <RemarkGuideNote lineKey={d.key} phone />
+      {(canWrite ? draft : d.justification?.text ?? '').trim() ? <RemarkVerdictLine line={d} remark={canWrite ? draft : d.justification?.text ?? ''} saved={!canWrite || draft.trim() === (d.justification?.text ?? '').trim()} phone /> : null}
+      <MoreAbout phone>
+        {d.key === 'dti.year' && lastYearItcNote(w.dti) ? <p>{lastYearItcNote(w.dti)}</p> : null}
+        {d.explained ? <p className="whitespace-pre-line">{explainedWords(d)}</p> : null}
+        {d.bvp?.box ? <p>{BOX_NOTE}</p> : null}
+        {yearHeadNotes(d, w.tolerance).map((n) => <p key={n}>{n}</p>)}
+        {linked && !readOnly ? <RemarkGuideNote lineKey={d.key} phone /> : null}
+      </MoreAbout>
       {d.justification?.effect ? (
         <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.{heldByEffect(d.justification) && isSolved(d, w.tolerance) ? ` This difference is solved, but ${heldByEffect(d.justification)} still holds the effect: once it is undone the reason goes by itself.` : ''}</p>
       ) : null}
