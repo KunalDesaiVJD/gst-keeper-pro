@@ -8,10 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { DiffLine } from '@/lib/gstr9/engine';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import {
-  EFFECT_KINDS, KIND_META, amountText, carriedFor, carriedReason, cleanAmount, effectOutOfDate,
+  EFFECT_KINDS, KIND_META, amountText, carriedFor, carriedReason, cleanAmount, effectOutOfDate, effectToDo,
   type EffectDraft, type RemarkEffect,
 } from '@/lib/gstr9/remarkEffects';
 import type { ValTax } from '@/lib/gstr9/types';
+import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { t8aNotComputed, t8aNotComputedReason } from '@/lib/gstr9/t8aNotComputed';
 import { useWorkspace } from '../WorkspaceContext';
 import { useCarriedEffects, useRemarkEffects } from './useRemarkEffects';
@@ -23,8 +24,9 @@ const draftOf = (e: RemarkEffect): EffectDraft => ({
 });
 
 /** A short chip for the effect of a line's remark (Differences list). */
-export const EffectChip: React.FC<{ effect: RemarkEffect | undefined; text: string | undefined }> = ({ effect, text }) => {
-  if (!effect || effect.status === 'dismissed') return null;
+export const EffectChip: React.FC<{ line: DiffLine; effect: RemarkEffect | undefined; text: string | undefined }> = ({ line, effect, text }) => {
+  const { workings } = useWorkspace();
+  if (!effect || !effectToDo(line, effect, workings.g9, workings.tolerance)) return null;
   const meta = KIND_META[effect.kind];
   const stale = effectOutOfDate(text, effect);
   const applied = effect.status === 'applied';
@@ -92,14 +94,15 @@ export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; on
 
   if (!saved) return (no8A || prevBlock) ? <div className="space-y-2">{no8A}{prevBlock}</div> : null;
 
-  if (!e || e.status === 'dismissed') {
+  // Nothing for Tables 10 to 13 to take: no box, only a way to ask (docs §87).
+  if (!e || !effectToDo(line, e, workings.g9, workings.tolerance)) {
     return (
       <div className="space-y-2">
         {no8A}
         {prevBlock}
-        {!readOnly && (
+        {!readOnly && !isGstr9cLine(line.key) && !line.bvp && (
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>{e ? 'Effect dismissed.' : 'The remark has not been read yet.'}</span>
+            <span>{e?.status === 'dismissed' ? 'Effect dismissed.' : 'Nothing to add to Tables 10 to 13.'}</span>
             <Button size="sm" variant="outline" className="h-6 text-[11px]" disabled={busy || draftText.trim() !== saved} onClick={() => void read(line, saved)}>
               {busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
               Read the remark

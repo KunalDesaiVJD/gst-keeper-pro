@@ -9,13 +9,14 @@
  * It reads the line as the engine left it and changes nothing: no figure, no remark and no stop depends on it. The desktop
  * box, the GSTR-9C tables, the lists and the phone all draw these two. Pure; no I/O.
  */
-import type { DiffLine } from './engine';
+import type { DiffLine, Workings } from './engine';
 import { BVP_LABEL, dispositionOf, isItcLine, isYearTotalLine, itcAbove, namesDrc03, partDiffs, splitOf } from './bvpRule';
 import { isGstr9cLine } from './linkedReasons';
 import { blanksWhy } from './remarkBlanks';
-import { checkRemark, remarkTableOf } from './remarkRules';
+import { checkRemark, remarkStop, remarkTableOf } from './remarkRules';
+import { isItcShown, itcWordsProblem, type ReasonPick } from './itcClaims';
 import { tallyLine, tallyNeedsLook } from './remarkTally';
-import type { ValTax } from './types';
+import type { BvpDisposition, BvpSplitPart, ValTax } from './types';
 
 type Head = keyof ValTax;
 const ALL: Head[] = ['t', 'i', 'c', 's', 'x'];
@@ -77,19 +78,6 @@ export function remarkView(d: DiffLine, tolerance: number): RemarkView {
   };
 }
 
-/** The remark says the ITC is given up, or paid back, and the difference runs the other way. */
-export function remarkSideProblem(d: Pick<DiffLine, 'key' | 'diff' | 'explained'>, text: string, tolerance: number): string | null {
-  if (d.key !== 'gstr9c.12F' && d.key !== 'gstr9c.14T') return null;
-  const v = d.explained?.residual ?? d.diff;
-  const heads = (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(v[h]) > tolerance + 1e-9);
-  if (!heads.length) return null;
-  const lapsed = /\blaps|\bgiven up\b/i.test(text);
-  const drc = namesDrc03(text);
-  if (lapsed && !drc && heads.every((h) => v[h] > 0)) return 'The remark says ITC lapsed, but here more ITC was claimed than the books hold. ITC claimed cannot lapse: say how it is paid back.';
-  if (drc && !lapsed && !/\brcm\b|reverse charge/i.test(text) && heads.every((h) => v[h] < 0)) return 'The remark says DRC-03, but here less ITC was claimed than the books hold, so there is nothing to pay back.';
-  return null;
-}
-
 export interface Verdict {
   /** stop: it is not accepted; look: check it; ok: its figures tally; quiet: nothing to say. */
   level: 'stop' | 'look' | 'ok' | 'quiet';
@@ -99,12 +87,14 @@ export interface Verdict {
   more?: string;
   /** The remark holds a sentence the GSTR-9C rules stop. */
   rule?: true;
+  /** The split the remark tells, for a person to press. */
+  fix?: BvpSplitPart[];
 }
 
 const QUIET: Verdict = { level: 'quiet', text: '' };
 
 /** The one thing to say about the remark as it stands in the box. `asked`: the line still needs one. */
-export function remarkVerdict(d: DiffLine, text: string, opts: { tolerance: number; financialYear: string; saved?: boolean; /** Signed off before the GSTR-9C remark rules: said, not stopped. */ signedBefore?: boolean }): Verdict {
+export function remarkVerdict(d: DiffLine, text: string, opts: { tolerance: number; financialYear: string; saved?: boolean; /** Signed off before the GSTR-9C remark rules: said, not stopped. */ signedBefore?: boolean; /** The reason as picked in the box; else the saved one. */ pick?: ReasonPick; /** Signed off before remarks were compared with the reason. */ wordsBefore?: boolean }): Verdict {
   const words = text.trim();
   const table = remarkTableOf(d.key);
   const issues = table && words ? checkRemark(table, words, opts.financialYear) : [];
@@ -115,8 +105,11 @@ export function remarkVerdict(d: DiffLine, text: string, opts: { tolerance: numb
   if (blanks) return { level: 'stop', text: blanks };
   if (!words) return d.open && !d.shared?.waits ? { level: 'stop', text: isGstr9cLine(d.key) ? `Write the reason${d.explained ? ' for what is left' : ''}.` : 'A reason is needed.' } : QUIET;
   if (opts.saved && d.stale && !(d.optional && !d.open)) return { level: 'look', text: 'The difference changed after this was written. Check it and save again.' };
-  const side = remarkSideProblem(d, words, opts.tolerance);
-  if (side) return { level: 'look', text: side };
+  // One reason for one difference (docs §87): what the words say and what is picked, here or on ITC reco.
+  const other = itcWordsProblem(d, words, opts.pick ?? d.justification, opts);
+  if (other && (d.requiresReason || isItcShown(d.key) || d.bvp?.box)) {
+    return opts.wordsBefore ? { level: 'look', text: other.text, more: other.more } : { level: other.level, text: other.text, more: other.more, ...(other.fix ? { fix: other.fix } : {}) };
+  }
   // A reason split into amounts that close the line has been added up head by head already.
   const t = splitOf(d.justification) && d.bvp && !d.open && words === d.justification?.text?.trim() ? null : tallyLine(d, opts.tolerance, words);
   if (t && tallyNeedsLook(t)) return { level: 'look', text: t.short, more: [t.text, t.hint].filter(Boolean).join(' ') };
@@ -125,6 +118,17 @@ export function remarkVerdict(d: DiffLine, text: string, opts: { tolerance: numb
   if (t?.status === 'tallies') return { level: 'ok', text: 'The figures in the remark tally.', ...(t.hint ? { more: t.hint } : {}) };
   return QUIET;
 }
+
+/** What the words cannot be saved with: the GSTR-9C rules, blanks, a DRC-03 not named, or a reason that says something else (docs §87). */
+export const wordsWhy = (d: DiffLine, text: string, disp: BvpDisposition | null, split: BvpSplitPart[] | null, w: Pick<Workings, 'tolerance' | 'ctx'>): string | null => {
+  if (!text.trim()) return null;
+  if (remarkStop(d.key, text, w.ctx.financialYear)) return 'This remark is not accepted on GSTR-9C.';
+  const blank = blanksWhy(text);
+  if (blank) return blank;
+  if (isItcLine(d.key) && !namesDrc03(text) && (split ? split.some((p) => p.disposition === 'drc03') : disp === 'drc03')) return 'Name the DRC-03 in the remark.';
+  const other = d.requiresReason || d.bvp?.box ? itcWordsProblem(d, text, { disposition: disp ?? undefined, split: split ?? undefined }, { financialYear: w.ctx.financialYear, tolerance: w.tolerance }) : null;
+  return other?.level === 'stop' && !w.ctx.itcWordsLegacy ? 'The remark and the reason must say the same.' : null;
+};
 
 const inr2 = (v: number) => `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** An amount of the line as shown: ITC against the books never carries a minus (docs §45), it is higher or lower than the books. */

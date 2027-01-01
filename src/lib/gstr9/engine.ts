@@ -67,6 +67,7 @@ import { computeRule86B, type Rule86BResult } from './rule86b';
 import { fmtDay, type InterestLine } from './interest50';
 import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9Additional } from './c9Additional';
 import { hasTable6A1, net12CText, reason12B, reasonGivenUp, table13Text } from './c9Itc12';
+import { judgeItcWords, type ItcReason, type WordsProblem } from './itcClaims';
 import { remarkStop, reportedIn12F, reportedIn14 } from './remarkRules';
 import { computeRule43, type Rule43Result } from './rule43';
 import { typedReversal } from './reversalOverride';
@@ -276,6 +277,10 @@ export interface DiffLine {
   explained?: { text: string; residual: ValTax; reported?: string; mayWrite?: ValTax; parts?: ExplainedPart[] };
   /** The remark holds what the rules keep out of a GSTR-9C remark (remarkRules.ts, docs §84): why. The line stays open. */
   stopped?: string;
+  /** The ITC lines: the remark says something the reason does not hold (itcClaims.ts, docs §87). The line stays open. */
+  saysOther?: WordsProblem;
+  /** The ITC lines: what their words are compared with. */
+  itcReason?: ItcReason;
   /** 12F only: ITC the form has already taken off on a row of its own (12C), so a remark on what is left must not name it. */
   takenOff?: { where: string; amount: ValTax };
   /** requiresReason && (no justification || stale || remarkMissing); a mustTie line: any difference. */
@@ -3038,6 +3043,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
   // shows. Before the DRC-03 lines are taken, which read a line's own reason only, so nothing is paid twice.
   // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
+  // What an ITC remark says is what its reason holds, here and on 12F / 14T (1 Jan 2027, docs §87).
+  if (!bvpLegacy) judgeItcWords(diffs, { financialYear: ctx.financialYear, tolerance: tol, legacy: !!ctx.itcWordsLegacy, t12, t13 });
   if (!bvpLegacy) shareRemarks(diffs, {
     tolerance: tol,
     financialYear: ctx.financialYear,
@@ -3511,6 +3518,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     return { kind: 'justified', label: d.shared.other ? BVP_LABEL[d.shared.other === 'row' ? 'wrong_row' : 'timing'] : d.shared.partial ? 'Same remark + own' : 'Same remark' };
   }
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
+  if (d.saysOther && d.open) return { kind: 'open', label: 'Remark and reason differ' };
   if (d.stopped && d.open) return { kind: 'open', label: 'Not for a 9C remark' };
   if (d.blanks && d.open) return { kind: 'open', label: 'Fill the blanks' };
   if (d.stale && !(d.optional && !d.open) && !d.bvp?.covered) return { kind: 'recheck', label: 'Re-check' };

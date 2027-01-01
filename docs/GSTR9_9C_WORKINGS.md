@@ -3107,7 +3107,7 @@ or remarks elsewhere." The checks of §37, §55 to §57, §67, §80 and §84 had
 - **How much and why**: the difference, a row for each thing that explains it with its amount (a row of the form, a remark on another line, a part of this line's reason), and what is left. CGST and
   SGST are one column while equal. The rows always add up to the difference. ITC lines read "higher" or "lower" than the books, never a minus (§45).
 - **One verdict on the remark**, the gravest: not accepted (§84), a blank (§56), nothing written, the difference changed since, a reason that runs the other way (new: "lapsed" on ITC claimed in excess, "DRC-03" on ITC
-  claimed short, on 12F and 14T; a warning only), figures that do not tally (§37), a rule's note, tallies. The rest opens on a click. Never more than one.
+  claimed short, on 12F and 14T; a stop since §87), figures that do not tally (§37), a rule's note, tallies. The rest opens on a click. Never more than one.
 - **Everything else** (how the year's total works, what goes in the table, what is filed) is under "More about this". A section's own description is one line.
 A new check on a remark is added to `remarkVerdict`, never as another box.
 
@@ -3123,3 +3123,34 @@ year's ITC, which 12B / 12C report. 14T, which has no 12C row, may take the whol
 **Papers**: D2 shows the same rows under each reasons table, and the list of differences has the column "What explains it".
 
 Check: `node scripts/verify-gstr9-remark-view.mjs`.
+
+## 87. One ITC reason everywhere, and a remark that contradicts it is stopped as it is typed (Kunal, 1 Jan 2027)
+
+"See the remarks of ITC of each section of GSTR-9 & 9C and its working. Everywhere it is different. … it must be prevented while writing this only. … Check all logics of ITC thoroughly again." On the case
+he sent, the remark told three matters (claimed in excess and payable, not claimed and lapsed, claimed next FY) but the reason picked held one; the amount payable never reached Payables, and 12F and 14T each
+told a version of their own. Nothing compared a remark with its reason.
+
+**Where the reason is given**: ITC as per the working vs books (`itc.books`) and the year's Duties & Taxes, input (`dti.year`). 12F and 14T only show it again.
+
+**What the words say** (`src/lib/gstr9/itcClaims.ts`): each part of a remark that places ITC (lapsed or not claimed, claimed next FY, claimed in excess, paid by DRC-03, last year's) with its heads and
+amount. By rule, no AI. Words that place nothing ("Checked with the client") and RCM paid by DRC-03 say nothing here, so they are never questioned.
+
+**What is stopped, in the one verdict of §86** (`itcWordsProblem`, `remarkVerdict`, `wordsWhy`):
+- An amount the remark names that the reason does not hold, or holds under another head or the other way. Save stays off while it is typed, and the message says which amount is missing.
+- Where the remark tells the whole difference, its own split is offered: "Split it so". Help offers the same in one press (§59) and, for that line, nothing that would drop the amount.
+- On 12F and 14T, a remark that gives another reason than the one at the source, or runs the wrong way (lapsed on ITC claimed in excess, DRC-03 on ITC claimed short). "Use this instead" brings the reason already
+  given, also where the words are only different and not wrong. The person's words are never replaced by themselves.
+- A DRC-03 part whose remark does not name the DRC-03 cannot be saved on these lines either.
+- From `ITC_WORDS_FROM`; a working locked before it keeps its remarks as signed (`ctx.itcWordsLegacy`).
+
+**Logic put right with it**
+- ITC lapsed and ITC claimed in excess on the same head can be entered together. The check against Table 13 read only the net of the head, so it refused the lapse and staff left the DRC-03 part out (`notClaimed` in
+  `bvpRule.ts`).
+- **The "Effect on GSTR-9" box** (§10) shows only where Table 10 to 13 does not hold the amount yet, never against the reason picked, and never on a GSTR-9C line, which cannot change GSTR-9. An applied effect still shows,
+  with its Undo (`effectToDo`).
+- **The next year's working** reads what this year put in Table 10 to 13 from the reason picked too, not only from a pressed effect box (`carriedEffects`); once per amount.
+- A figure typed with a point for a comma ("11.222.50") is read as 11,222.50.
+
+No figure of a return is changed by any of this. The papers list these lines under "Reasons still to be written or corrected by a person".
+
+Check: `node scripts/verify-gstr9-itc-words.mjs`, `node scripts/verify-remark-effects.mjs`.

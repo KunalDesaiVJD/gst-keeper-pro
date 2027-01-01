@@ -138,7 +138,9 @@ const tagOf = (w: string): Exclude<Tag, 't' | null> => {
 /** The amounts a remark names, in order. */
 export function figuresIn(remark: string): RemarkFigure[] {
   // A reason built from last FY's remark quotes that remark: its figures are already in the sentence.
-  const src = remark.replace(/\(FY \d{4}-\d{2} remark on [\s\S]*?\)\./g, blank);
+  // A slip of the finger in an amount is read as meant: "11.222.50" is 11,222.50 and "44555..10" is 44555.10 (docs §87).
+  const src = remark.replace(/\(FY \d{4}-\d{2} remark on [\s\S]*?\)\./g, blank)
+    .replace(/(?<![\d.,])(\d{1,3})\.(\d{3})\.(\d{1,2})(?![\d.])/g, '$1,$2.$3').replace(/(\d)\.\.(\d{2})(?!\d)/g, '$1.$2');
   const text = maskReferences(src);
   const out: RemarkFigure[] = [];
   const ends: number[] = [];

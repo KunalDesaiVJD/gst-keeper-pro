@@ -13,6 +13,7 @@
 // and a ready reason for its own difference lines.
 
 import type { DiffLine } from './engine';
+import { partDiffs } from './bvpRule.ts';
 import { drc03View, isDeductedLine } from './sameMoney.ts';
 import type { Gstr9ManualDoc, JustificationsDoc, RemarkEffect, RemarkEffectKind, TaxIn, ValTax } from './types';
 
@@ -293,6 +294,26 @@ export function writeEffect(doc: Gstr9ManualDoc, target: EffectTarget, amount: V
   return { ...d, t13: addTaxIn(d.t13, { i: 0, c: 0, s: 0, x: 0 }, amount, sign) };
 }
 
+/** The reason picked that puts an amount in the effect's table. */
+const PICK_OF: Record<EffectTarget, string> = { t10: 't10', t11: 't11', t12: 't12', t13: 't13' };
+
+/**
+ * There is something to do (1 Jan 2027, docs §87): the remark puts an amount in Table 10 to 13 that the table does not hold
+ * yet. Never on GSTR-9C, which only shows the GSTR-9 figures again, nor where the reason picked says something else. An
+ * applied effect always shows, so it can be undone.
+ */
+export function effectToDo(line: Pick<DiffLine, 'key' | 'bvp' | 'justification'>, e: RemarkEffect | undefined, held: Record<EffectTarget, Partial<ValTax>>, tolerance: number): boolean {
+  if (!e || e.status === 'dismissed') return false;
+  if (e.status === 'applied') return true;
+  const target = KIND_META[e.kind]?.target;
+  if (!target || line.key.startsWith('gstr9c.')) return false;
+  const j = line.justification;
+  const picks = j?.split && j.split.length > 1 ? j.split.map((p) => p.disposition) : j?.disposition ? [j.disposition] : [];
+  if (line.bvp && picks.length && !picks.some((p) => p === PICK_OF[target])) return false;
+  const heads = (['t', 'i', 'c', 's', 'x'] as const).filter((h) => h !== 't' || KIND_META[e.kind].withTaxable);
+  return heads.some((h) => e.amount[h] - Math.abs(held[target]?.[h] ?? 0) > Math.max(1, tolerance));
+}
+
 /** A new suggestion from a draft. */
 export function toEffect(draft: EffectDraft, source: RemarkEffect['source'], remark: string): RemarkEffect {
   const meta = KIND_META[draft.kind];
@@ -329,9 +350,11 @@ export interface CarriedEffect {
   family: 'itc' | 'outward' | null;
 }
 
-/** The previous FY's applied next-FY effects, for the FY after it. */
-export function carriedEffects(prevJustifications: JustificationsDoc | null | undefined, prevLines: Array<Pick<DiffLine, 'key' | 'label'>>): CarriedEffect[] {
+type CarriedLine = Pick<DiffLine, 'key' | 'label'> & Partial<Pick<DiffLine, 'diff' | 'bvp' | 'open' | 'stale' | 'requiresReason'>>;
+/** What the previous FY gave effect to in the FY after it: its applied effects, and its reasons on Tables 10 to 13. */
+export function carriedEffects(prevJustifications: JustificationsDoc | null | undefined, prevLines: CarriedLine[]): CarriedEffect[] {
   const out: CarriedEffect[] = [];
+  const text = (k: string) => (prevJustifications?.lines?.[k]?.text ?? '').trim();
   const labels = new Map(prevLines.map((l) => [l.key, l.label]));
   for (const [key, j] of Object.entries(prevJustifications?.lines ?? {})) {
     const e = j?.effect;
@@ -342,6 +365,23 @@ export function carriedEffects(prevJustifications: JustificationsDoc | null | un
       amount: cleanAmount(e.amount, meta.withTaxable), effect: e.nextFy || meta.nextFy || '', family: meta.family,
     });
   }
+  // The reason picked says the same as an applied effect (docs §87): read where it was given, unless an effect of the kind was applied.
+  const KIND_OF: Partial<Record<string, RemarkEffectKind>> = { t10: 'next_fy_t10', t11: 'next_fy_t11', t12: 'next_fy_t12', t13: 'next_fy_t13' };
+  const applied = new Set(out.map((x) => x.kind));
+  const stands = (l: CarriedLine) => !!l.bvp && !!l.diff && !l.open && !l.stale && !!l.requiresReason && !!text(l.key);
+  const source = prevLines.find((l) => l.key === 'itc.books' && stands(l)) ?? prevLines.find((l) => l.key === 'dti.year' && stands(l));
+  const rows = prevLines.filter((l) => /^out\./.test(l.key) && l.key !== 'out.total' && stands(l));
+  const total = rows.length ? [] : [prevLines.find((l) => ['out.total', 'dto.year'].includes(l.key) && stands(l))];
+  [source, ...rows, ...total].forEach((l) => {
+    if (!l) return;
+    partDiffs(prevJustifications!.lines[l.key], l.bvp!.box ?? l.bvp!.residual).forEach((p) => {
+      const kind = p.disposition && KIND_OF[p.disposition];
+      if (!kind || applied.has(kind)) return;
+      const meta = KIND_META[kind];
+      const amount = cleanAmount(p.diff, meta.withTaxable);
+      if (!isNilAmount(amount)) out.push({ lineKey: l.key, lineLabel: l.label, remark: text(l.key), kind, amount, effect: meta.nextFy ?? '', family: meta.family });
+    });
+  });
   return out.sort((a, b) => EFFECT_KINDS.indexOf(a.kind) - EFFECT_KINDS.indexOf(b.kind) || a.lineLabel.localeCompare(b.lineLabel));
 }
 
