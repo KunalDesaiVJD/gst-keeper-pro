@@ -1,4 +1,4 @@
-// Two Reports Hub reports on GSTR-9 / 9C (docs/GSTR9_9C_WORKINGS.md §89): the GSTR-9 as filed on the portal, and how
+// Reports Hub reports on GSTR-9 / 9C (docs/GSTR9_9C_WORKINGS.md §89): the GSTR-9 as filed on the portal, and how
 // far the data of a year's 9 / 9C is pulled, item by item in the words of the one pull (§88). Neither has a Pull of its
 // own: everything is fetched by "Pull everything for 9/9C" on Annual Return, Portal data.
 import { supabase } from '@/integrations/supabase/client';
@@ -7,8 +7,14 @@ import { grouped, pullItems, pullLines, resultWord, RESULT_WORDS, type PullCell,
 import { loadHeld, loadRuns } from '@/lib/gstr9/annualPullLoad';
 import { filedG9Paid, filedG9Sections, type G9Cell } from '@/lib/gstr9/filedG9Tables';
 import { todayIST } from '@/lib/gstr9/filedStatus';
+import type { C9TableNo } from '@/lib/gstr9/filed9cPdf';
+import { readFiled9cPdf } from '@/lib/gstr9/lastYearLoad';
 import { fyMonthsForKey, type ReportTable, type RowKind, type RowTone } from './allClientsReports';
 
+const C9_TITLES: Array<[C9TableNo, string]> = [
+  ['5', 'Reconciliation of gross turnover'], ['7', 'Reconciliation of taxable turnover'], ['9', 'Rate wise liability and amount payable'], ['11', 'Additional amount payable but not paid'],
+  ['12', 'Reconciliation of net ITC'], ['14', 'ITC declared and ITC availed on expenses'], ['16', 'Tax payable on un-reconciled ITC'], ['V', 'Additional liability'],
+];
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_');
 const WHERE = 'Annual Return, Portal data, "Pull everything for 9/9C"';
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -75,6 +81,51 @@ export const buildGstr9FiledReport = async (clientId: string, anyMonthInFy: stri
 };
 
 const TONE: Record<string, RowTone> = { saved: 'good', failed: 'bad', waiting: 'warn', not_asked: 'warn', not_filed: 'info', not_generated: 'info' };
+
+/** The filed GSTR-9C, read from its PDF in this browser: the portal gives no figures of a filed 9C (docs §90). */
+export const buildGstr9cFiledReport = async (clientId: string, anyMonthInFy: string): Promise<ReportTable> => {
+  const client = await clientOf(clientId);
+  const { fyLabel, months } = fyMonthsForKey(anyMonthInFy);
+  const fy = fyLabel.replace(/^FY\s*/, '');
+  const { data: row, error } = await supabase.from('gst_filed_returns').select('summary, arn, filed_date, status, pulled_at')
+    .eq('client_id', clientId).eq('return_type', 'GSTR9C_PDF').eq('period_month', months[11]).maybeSingle();
+  if (error) throw new Error(error.message);
+  const url = (row?.summary as { pdf_url?: string } | null)?.pdf_url;
+  if (!row || !url) throw new Error(`The filed GSTR-9C of ${client.name} for ${fyLabel} is not pulled${/^NOT FILED/i.test(row?.status ?? '') ? ': the portal says it is not filed' : ''}. Use ${WHERE}. A year still being worked here is read only after Review & lock.`);
+  const r = await readFiled9cPdf(url);
+  if (r.refused) throw new Error(r.refused);
+  if (r.financialYear !== fy || r.gstin !== client.gstin) throw new Error(`The PDF saved is for ${r.gstin}, FY ${r.financialYear}, not for this client and year.`);
+  const rows: (string | number)[][] = [];
+  const rowKinds: RowKind[] = [];
+  C9_TITLES.forEach(([t, title]) => {
+    const own = r.rows.filter((x) => x.table === t);
+    if (!own.length) return;
+    rows.push([`Table ${t}`, title, '', '', '', '', '']); rowKinds.push('section');
+    own.forEach((x) => { rows.push([x.code, x.label, ...[0, 1, 2, 3, 4].map((k) => x.v[k] ?? '')]); rowKinds.push('data'); });
+  });
+  const proof = [r.proven5 ? null : 'Table 5', r.proven12 ? null : 'Table 12'].filter(Boolean).join(' and ');
+  const fig = (t: string, c: string) => r.rows.find((x) => x.table === t && x.code === c)?.v[0] ?? 'Not read';
+  return {
+    title: 'GSTR-9C as Filed',
+    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${fyLabel}   |   ARN: ${r.arn ?? row.arn ?? 'not known'}   |   Filed on: ${row.filed_date ? dmy(row.filed_date) : r.arnDate ?? 'not known'}   |   Pulled: ${formatPulledAt(row.pulled_at)}`,
+    sheetName: 'Tables 5 to 16',
+    headers: ['Row', 'Particulars', 'Figure 1', 'Figure 2', 'Figure 3', 'Figure 4', 'Figure 5'],
+    rows, rowKinds, columnWidths: [10, 70, 18, 18, 18, 18, 18],
+    fileNameBase: `GSTR9C_Filed_${fileSafe(client.name)}_${fyLabel.replace(/\s+/g, '_')}`,
+    kpis: [
+      { label: 'Un-reconciled turnover (5R)', value: fig('5', 'R') },
+      { label: 'Un-reconciled taxable turnover (7G)', value: fig('7', 'G') },
+      { label: 'Un-reconciled ITC (12F)', value: fig('12', 'F') },
+      ...(proof ? [{ label: 'Total not proved', value: proof, tone: 'warn' as RowTone }] : []),
+    ],
+    extraSheets: [{
+      name: 'Reasons', title: 'Reasons given (Tables 6, 8, 10, 13 and 15)', headers: ['Table', 'Reason'],
+      rows: r.reasons.filter((x) => x.text.trim()).map((x) => [x.table, x.text]), columnWidths: [10, 120],
+      notes: ['Read from the filed PDF; nothing is worked out here. The figures of a row stand in the order the form prints its columns: one amount, or taxable value, Central, State, Integrated tax and Cess.',
+        ...(proof ? [`The rows of ${proof} do not add up to the form's own total, so compare them with the PDF.`] : [])],
+    }],
+  };
+};
 
 export const buildAnnualPullStatusReport = async (clientId: string, anyMonthInFy: string): Promise<ReportTable> => {
   const client = await clientOf(clientId);

@@ -2,6 +2,11 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2027-01-01 — 0.21.18: the filed GSTR-9's Table 8 (v0.21.18)
+
+- **`gstr9_pull` also keeps Table 8 of a filed GSTR-9** (`summary.g9cSections.table8`, getDetails `TABLE8`), as the portal gave it. Its 8C is next year's Annexure-4 clause 8.
+- Tests: `17-actor-headers` expects 0.21.18.
+
 ## 2027-01-01 — 0.21.17: one Pull for everything GSTR-9 / 9C needs (v0.21.17)
 
 - **A Pull sent with `retry: true`** tries each job that failed once more, after all the others, and for its failed months alone (`failPeriods`). Other Pulls end as before.

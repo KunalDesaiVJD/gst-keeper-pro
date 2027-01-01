@@ -24,6 +24,13 @@ import { buildItcCase, remarkPrint, type Next3b } from '@/lib/gstr9/itcCase';
 import { loadNext3b } from '@/lib/gstr9/itcCaseApi';
 import { loadDraft } from '@/lib/gstr9/books/draftStore';
 import { loadBooksLedgers, loadBooksState } from '@/lib/gstr9/books/booksStore';
+import { lastYearView } from '@/lib/gstr9/lastYear';
+import { loadLastYear, loadLastYearRows } from '@/lib/gstr9/lastYearLoad';
+import { pullItems, pullLines } from '@/lib/gstr9/annualPull';
+import { loadHeld, loadRuns } from '@/lib/gstr9/annualPullLoad';
+import { periodsForFY } from '@/lib/gstr9/portalParser';
+import { todayIST } from '@/lib/gstr9/filedStatus';
+import { FY_MONTHS } from '@/lib/gstr9/types';
 import { loadPapers } from '@/lib/gstr9/papers/papersStore';
 import { readPortalHsn } from '@/lib/gstr9/portalHsn';
 import { newId } from '@/lib/gstr9/defaults';
@@ -34,7 +41,7 @@ import { loadCarriedEffects } from '../remarks/useRemarkEffects';
 import { loadRcmCarried } from '../rcm/useRcmCarried';
 
 export interface ExtrasFor {
-  client: { id: string; name: string; gstin: string };
+  client: { id: string; name: string; gstin: string; regular_sub_type?: string | null; registration_date?: string | null; registration_cancellation_date?: string | null };
   financialYear: string;
   docs: AnnualReturnDocs;
   workings: Workings;
@@ -62,7 +69,7 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
   const asFiled = quiet(want('B6', 'A5'), () => loadAsFiledGstr3b(client.id, fy));
   const next = quiet(want('C2') || (isStaff && want('A5')), () => loadNext3b(client.id, fy));
   const caseOf = (next3b: Next3b[]) => buildItcCase({ docs, workings, setOffs: a.setOffs, next3b, leadDocs: [], financialYear: fy });
-  const [figures, bridge, carried, rcm, onRecord, chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft] = await Promise.all([
+  const [figures, bridge, carried, rcm, onRecord, chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft, lastYear, pulled] = await Promise.all([
     quiet(want('C2'), async () => [...itcFigures({ docs, workings, itcCase: caseOf((await next) ?? []) }).values()].flatMap((f) => (f.calc ? [{ title: f.title, value: f.value, says: f.calc.says, parts: f.calc.parts.map(({ label, sign, value }) => ({ label, sign, value })) }] : []))),
     quiet(want('B7'), async () => { const held = await loadBridgeReturns(client.id, fy); return held.g1.length ? bridgeOf(fy, docs.portal, held) : null; }),
     quiet(want('C4'), () => loadCarriedEffects(client.id, fy, workings.ctx)),
@@ -93,6 +100,21 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
     quiet(want('B8'), async () => { const read = (await loadBooksState(client.id, fy))?.read; return read ? { read, ledgers: await loadBooksLedgers(read.id) } : null; }),
     quiet(want('B9'), () => loadPapers(client.id, fy)),
     quiet(want('B10'), () => loadDraft(client.id, fy)),
+    quiet(isStaff && want('B11'), async (): Promise<PaperExtras['lastYear']> => {
+      const isBuilder = client.regular_sub_type === 'Builder';
+      const [s, rows] = await Promise.all([loadLastYear(client, fy, workings.ctx, { isBuilder, no9c: !!workings.ctx.no9c }), loadLastYearRows(client.id, fy)]);
+      const says = (r: { arn: string | null } | null, why: string) => (r ? `Filed return read${r.arn ? `, ARN ${r.arn}` : ''}` : why);
+      return { lastFy: s.lastFy, g9: says(s.g9, s.g9Why), c9: says(s.c9, s.c9Why), ...lastYearView({ financialYear: fy, docs, workings, isBuilder, sources: s, rows, drc03s: a.drc03s }) };
+    }),
+    quiet(isStaff && want('B12'), async (): Promise<PaperExtras['pulled']> => {
+      const ps = periodsForFY(fy);
+      const items = pullItems({
+        financialYear: fy, today: todayIST(), locked: a.signoff.locked !== null, registrationDate: client.registration_date, cancellationDate: client.registration_cancellation_date,
+        quarterEnds: (workings.ctx.quarterlyEnds ?? []).map((m) => ps[FY_MONTHS.indexOf(m)]),
+      });
+      const [held, runs] = await Promise.all([loadHeld(client.id, fy, items), loadRuns(client.id, fy, 1)]);
+      return { lines: pullLines(items, held, Date.now()), last: runs[0] ? { at: runs[0].startedAt, by: runs[0].byName, filled: runs[0].filled, kept: runs[0].kept } : null };
+    }),
   ]);
 
   const st = stepStatuses(docs, workings, a.period);
@@ -100,7 +122,7 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
   const edits = since ? signedEditsOf(a.changeLog.filter((e) => Date.parse(e.changedAt) > Date.parse(since)), { t17: docs.gstr9.t17 ?? [], t18: docs.gstr9.t18 ?? [] }) : null;
   return {
     steps: STEP_META.filter((s) => !stepOff(s.key, workings.ctx.no9c) && (isStaff || s.key !== 'help')).map((s) => ({ key: s.key, label: st[s.key].label, tone: st[s.key].tone, detail: st[s.key].detail ?? '' })),
-    itcFigures: figures, bridge, carried, rcmCarried: rcm?.list, onRecord, builderChain: chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft,
+    itcFigures: figures, bridge, carried, rcmCarried: rcm?.list, onRecord, builderChain: chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft, lastYear, pulled,
     ...(edits && anySignedEdit(edits) ? { signedEdits: signedEditsWords(edits) } : {}),
   };
 }

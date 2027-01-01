@@ -4,6 +4,9 @@
 // (data, band, subtotal, total). papers.ts builds it from the engine's
 // figures; excel.ts and pdf.ts only lay it out. Nothing here computes tax.
 
+import type { LastYearItem, LastYearPointer } from '../lastYear';
+import type { PullLine } from '../annualPull';
+import type { KeptFigure } from '../annualPullLoad';
 import type { BooksLedger, BooksRead } from '../books/books';
 import type { DraftRow } from '../books/draftStore';
 import type { Paper } from '../papers/papers';
@@ -84,6 +87,10 @@ export interface PaperExtras {
   papers?: Array<Omit<Paper, 'path'>> | null;
   /** Portal data › Prepare 9/9C: the draft put into the working from Tally (§85). */
   draft?: DraftRow | null;
+  /** Portal data › Last year: what last year's GSTR-9 / 9C brought in, and what to look at (§90). */
+  lastYear?: { lastFy: string; g9: string; c9: string; items: LastYearItem[]; pointers: LastYearPointer[] };
+  /** Portal data › the one pull: every item and period held (§88). */
+  pulled?: { lines: PullLine[]; last: { at: string; by: string | null; filled: number; kept: KeptFigure[] } | null };
   steps?: Array<{ key: StepKey; label: string; tone: string; detail: string }>;
   /** Portal data › GSTR-9 vs GSTR-1 / 3B. */
   bridge?: BridgeResult | null;
@@ -116,7 +123,7 @@ export interface PaperExtras {
  */
 export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
   overview: ['A3', 'A4', 'C5'],
-  portal: ['B6', 'B7', 'B8', 'B9', 'B10', 'C5', 'F2'],
+  portal: ['B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12', 'C5', 'F2'],
   sales: ['B1', 'C6', 'D2A', 'C5', 'F2'],
   purchases: ['B2', 'C5', 'F2'],
   duties: ['B3', 'B4', 'C5', 'F2'],

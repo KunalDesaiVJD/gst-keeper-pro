@@ -50,7 +50,7 @@ import {
 import { buildGstr2aVs2bRecoReport, planGstr2a2bPull } from '@/utils/gstr2aVs2bReports';
 import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns, planGstr3bVsGstr1 } from '@/lib/reportPullPlans';
 import { buildBlockedCreditReport, buildImsReport, buildLiabilityPart2Report, buildTdsTcsCreditReport, planNewPortalPull } from '@/utils/newPortalReports';
-import { buildAnnualPullStatusReport, buildGstr9FiledReport } from '@/utils/annualReturnReports';
+import { buildAnnualPullStatusReport, buildGstr9cFiledReport, buildGstr9FiledReport } from '@/utils/annualReturnReports';
 import { buildGstr1YearDocumentsReport } from '@/utils/gstr1YearDocuments';
 import { buildEinvoiceVsGstr1YearReport, planEinvoiceVsGstr1Year } from '@/utils/einvoiceVsGstr1Year';
 import { uploadEinvoiceExcelForYear } from '@/lib/einvoiceYear/importExcel';
@@ -643,6 +643,18 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     viewKind: 'gstr1-year-documents',
     periodScope: 'fy',
     build: ({ clientId, month }) => buildGstr9FiledReport(clientId!, month),
+  },
+  {
+    key: 'gstr9c-as-filed',
+    title: 'GSTR-9C as Filed',
+    description: 'The GSTR-9C filed on the portal for the financial year, read from its filed PDF: Tables 5 to 16 and the reasons given. Pulled by "Pull everything for 9/9C" on Annual Return, Portal data.',
+    icon: ListChecks,
+    category: 'extra',
+    status: 'ready',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    build: ({ clientId, month }) => buildGstr9cFiledReport(clientId!, month),
   },
   {
     key: 'annual-return-pull-status',

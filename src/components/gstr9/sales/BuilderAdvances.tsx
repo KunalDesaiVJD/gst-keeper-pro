@@ -14,6 +14,7 @@ import { newId } from '@/lib/gstr9/defaults';
 import { figAnchor } from '@/lib/gstr9/figureLinks';
 import { fmtMoney } from '../grid/money';
 import { KpiTile, Note, SectionCard } from '../ui';
+import { useFrozenRow } from '../lastyear/Frozen';
 import { useWorkspace } from '../WorkspaceContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { FigLink } from '../figure/FigLink';
@@ -68,6 +69,7 @@ type ReasonAsk = { kind: 'close' | 'reopen'; fy: string } | null;
 
 const BuilderAdvanceCard: React.FC = () => {
   const { docs, workings, update, readOnly, client, financialYear, me, flush } = useWorkspace();
+  const frozen = useFrozenRow();
   const { can } = useAuth();
   const doc = normalizeBuilderAdv(docs.gstr9c.builderAdv);
   const W = workings.gstr9c;
@@ -288,8 +290,8 @@ const BuilderAdvanceCard: React.FC = () => {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <SectionCard title={`FY ${financialYear} figures`} description="From the audited financial statements.">
-          {field('Opening advance', doc.openingAdvance, (v) => setDoc((d) => ({ ...d, openingAdvance: v })), { locked: !first, note: first ? 'First year of the chain: typed' : `Carried from FY ${prevYear?.fy}`, fig: '5I' })}
-          {field('Unbilled revenue at the beginning (5B)', doc.openingUnbilled, (v) => setDoc((d) => ({ ...d, openingUnbilled: v })), { locked: !first, fig: '5B' })}
+          {field('Opening advance', doc.openingAdvance, (v) => setDoc((d) => ({ ...d, openingAdvance: v })), { locked: !first || !!frozen('advOpen'), note: first ? (frozen('advOpen') ? 'From last year’s GSTR-9C 5C, frozen' : 'First year of the chain: typed') : `Carried from FY ${prevYear?.fy}`, fig: '5I' })}
+          {field('Unbilled revenue at the beginning (5B)', doc.openingUnbilled, (v) => setDoc((d) => ({ ...d, openingUnbilled: v })), { locked: !first || !!frozen('unbOpen'), note: first && frozen('unbOpen') ? 'From last year’s GSTR-9C 5H, frozen' : undefined, fig: '5B' })}
           {first && field('Advance received before this FY', doc.receivedBefore, (v) => setDoc((d) => ({ ...d, receivedBefore: v })), { note: 'Total advance received in all earlier years' })}
           {first && field('Sales accounted before this FY', doc.salesBefore, (v) => setDoc((d) => ({ ...d, salesBefore: v })))}
           {field('Closing advance (5C)', doc.closingAdvance, (v) => setDoc((d) => ({ ...d, closingAdvance: v })), { note: `Customer advances in the balance sheet at 31 March ${Number(financialYear.slice(0, 4)) + 1}`, fig: '5C' })}

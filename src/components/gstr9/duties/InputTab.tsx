@@ -3,6 +3,7 @@ import { hasRateLines, meaningfulLines, rollUpRateLines } from '@/lib/gstr9/rate
 import { FY_MONTHS, type DtiMonth, type DtRateLine, type Formulas, type MonthKey, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { carpetPct } from '@/lib/gstr9/builderCarpet';
 import { fmtMoney } from '../grid/money';
+import { LastYearChip, useFrozenRow } from '../lastyear/Frozen';
 import { useWorkspace } from '../WorkspaceContext';
 import { JustifyControl, lastYearItcNote, MatrixTable, Money, Note, SectionCard, useDiffLine, type MatrixHead } from '../ui';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
@@ -73,6 +74,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
   const recon = view === 'recon';
   const { docs, workings, update, readOnly } = useWorkspace();
   const goStep = useGoStep();
+  const frozen = useFrozenRow();
   const dti = workings.dti;
   const tol = workings.tolerance;
   const qEnds = workings.quarterly.itc;
@@ -440,9 +442,10 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           columns={lyeColumns}
           getRowId={(r) => r.id}
           onRowsChange={onLyeChange}
-          readOnly={readOnly}
+          readOnly={readOnly || !!frozen('lye')}
         />
       </div>
+      <LastYearChip k="lye" words />
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li>
           Counted in the year’s total above (it has no 3B month), then deducted to reach <span className="text-foreground">Net ITC (books)</span> —

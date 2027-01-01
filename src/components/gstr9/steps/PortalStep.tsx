@@ -12,6 +12,9 @@ import { AnnualPullButton } from '../portal/AnnualPullDialog';
 import { useAnnualPull } from '../portal/annualPullContext';
 import { Gstr3bSection } from '../portal/Gstr3bSection';
 import { PortalBridgeSection } from '../portal/PortalBridgeSection';
+import { needsDecision } from '@/lib/gstr9/lastYear';
+import { useLastYear } from '../lastyear/lastYearContext';
+import { LastYearSection } from '../lastyear/LastYearSection';
 import { BooksSection } from '../books/BooksSection';
 import { PrepareSection } from '../books/PrepareSection';
 import { PapersSection } from '../papers/PapersSection';
@@ -26,7 +29,7 @@ const SOURCE_TEXT: Record<string, string> = {
 
 /** URL parameter that remembers the open section (the page keeps ?client= and ?step= alongside). */
 const TAB_PARAM = 'portaltab';
-const TABS = ['gstr9', 'gstr3b', 'bridge', 'books', 'papers', 'prepare'] as const;
+const TABS = ['gstr9', 'gstr3b', 'lastyear', 'bridge', 'books', 'papers', 'prepare'] as const;
 type TabKey = (typeof TABS)[number];
 
 /**
@@ -40,6 +43,8 @@ const PortalStep: React.FC = () => {
   const { docs, isStaff } = useWorkspace();
   const pull = useAnnualPull();
   const portal = docs.portal;
+  const lastYear = useLastYear();
+  const toDecide = lastYear ? lastYear.items.filter((i) => needsDecision(i)).length : 0;
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get(TAB_PARAM);
   const tab: TabKey = TABS.some((t) => t === fromUrl) ? (fromUrl as TabKey) : 'gstr9';
@@ -109,6 +114,12 @@ const PortalStep: React.FC = () => {
               {fromPortal}/12 from the portal{typedMonths ? ` · ${typedMonths} typed` : ''}
             </Badge>
           </StepTab>
+          {lastYear && (
+            <StepTab value="lastyear" title="What last year's filed GSTR-9 and GSTR-9C bring into this working">
+              Last year
+              {toDecide > 0 && <Badge variant="warning" className={pill}>{toDecide} to decide</Badge>}
+            </StepTab>
+          )}
           <StepTab value="bridge" title="Why the system-computed GSTR-9 differs from GSTR-1, GSTR-1A and 3B">
             GSTR-9 vs GSTR-1 / 3B
           </StepTab>
@@ -123,6 +134,7 @@ const PortalStep: React.FC = () => {
         <TabsContent value="gstr3b" forceMount className="data-[state=inactive]:hidden">
           <Gstr3bSection />
         </TabsContent>
+        {lastYear && <TabsContent value="lastyear"><LastYearSection /></TabsContent>}
         <TabsContent value="bridge">
           <PortalBridgeSection />
         </TabsContent>
@@ -145,7 +157,7 @@ const PortalStep: React.FC = () => {
       </Tabs>
 
       {/* The step heading already says it in short; the full rule sits under the figures. */}
-      {tab !== 'books' && tab !== 'papers' && tab !== 'prepare' && <Note tone="info">
+      {tab !== 'books' && tab !== 'lastyear' && tab !== 'papers' && tab !== 'prepare' && <Note tone="info">
         <span className="font-semibold">Portal figures only.</span> Everything on these tabs comes from the GST portal — pulled by the browser extension from the client&apos;s own login, uploaded from the JSON saved on the portal, or typed from the portal screen. The app&apos;s own GSTR-1 and GSTR-3B are never used in the GSTR-9 / 9C workings, because they may differ from what was actually filed. The GSTR-9 vs GSTR-1 / 3B tab reads the portal&apos;s own filed GSTR-1 and GSTR-1A, pulled by the extension, to explain differences only; no figure of the working comes from it.
       </Note>}
     </div>

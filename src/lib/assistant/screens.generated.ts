@@ -693,8 +693,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "buttons": [
    "All clients",
    "Retry",
-   "Load older changes",
-   "Excel"
+   "Load older changes"
   ],
   "sections": []
  },

@@ -242,7 +242,7 @@ globalThis.__db = {
   const unknown = named.filter((m) => !modes.has(m));
   check('every Pull mode is run by the extension', unknown.length === 0, unknown.join(', '));
   const noPull = REPORTS_CATALOG.filter((r) => !r.pull && !/^builder/.test(r.key)).map((r) => r.key);
-  check('the reports without a Pull read only the app\'s own data', same(noPull.sort(), ['annual-return-pull-status', 'gstr9-as-filed', 'client-master', 'cred-all', 'cred-one', 'filing-status-report', 'gstr1-error-log', 'purchase-rate-wise', 'sus-all', 'sus-one'].sort()), noPull.join(', '));
+  check('the reports without a Pull read only the app\'s own data', same(noPull.sort(), ['annual-return-pull-status', 'gstr9-as-filed', 'gstr9c-as-filed', 'client-master', 'cred-all', 'cred-one', 'filing-status-report', 'gstr1-error-log', 'purchase-rate-wise', 'sus-all', 'sus-one'].sort()), noPull.join(', '));
 }
 
 Date.now = realNow;

@@ -20,6 +20,8 @@ import { bvpLegacyFor, reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
 import { linkedReasonField, sameReason, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib/gstr9/solvedReasons';
 import { lateReversalLegacyFor } from '@/lib/gstr9/lateReversal';
+import { frozenClash, LAST_YEAR_DUTY, PLACES, putValue, standing, type LastYearKey, type LastYearRow, type LastYearValue } from '@/lib/gstr9/lastYear';
+import { changeLastYear, loadLastYearRows } from '@/lib/gstr9/lastYearLoad';
 import { AMEND_INTEREST_DUTY, EXCLUDE_INTEREST_DUTY, interestAutoLegacyFor, type InterestOverride, type InterestSources } from '@/lib/gstr9/autoInterest';
 import { loadInterestSources } from '@/lib/gstr9/interestLoad';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
@@ -263,6 +265,15 @@ export interface WorkspaceValue {
   canSetInterestDate: boolean;
   /** Enter (or clear with null) the date; every interest line and Payables follow. */
   setInterestDate: (iso: string | null) => Promise<boolean>;
+  /** Figures filled from last year's GSTR-9 / 9C and frozen (lastYear.ts, docs §90); null until read. */
+  lastYearRows: LastYearRow[] | null;
+  /** What freezes a place, if anything. */
+  frozenRow: (key: LastYearKey) => LastYearRow | undefined;
+  reloadLastYearRows: () => Promise<LastYearRow[] | null>;
+  /** Duty edit_annual_last_year_figures, on a working this user may edit. */
+  canEditLastYear: boolean;
+  /** Another figure with a reason, or (null) last year's figure back. */
+  setLastYearFigure: (key: LastYearKey, value: LastYearValue | null, reason: string) => Promise<boolean>;
   /** Interest lines of Payables left out or amended by a person, by line (autoInterest.ts, docs §81). */
   interestOverrides: Record<string, InterestOverride>;
   /** Duties exclude_annual_interest / amend_annual_interest. */
@@ -322,6 +333,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
   /** The filed GSTR-3Bs and both ledgers as pulled, and what a person decided on an interest line (null until read). */
   const [interestSrc, setInterestSrc] = useState<InterestSources | null>(null);
+  const [lastYearRows, setLastYearRows] = useState<LastYearRow[] | null>(null);
+  const lastYearRef = useRef<LastYearRow[]>([]);
   const [interestOverrides, setInterestOverrides] = useState<Record<string, InterestOverride>>({});
   /** What outside the sheets feeds the differences, once read without an error: until then none counts as solved. */
   const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean; gstr3bStates?: boolean; interest?: boolean }>({});
@@ -551,6 +564,26 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       return false;
     }
   }, [client.id, financialYear, reloadInterestDate]);
+  /** What was filled from last year and is frozen. */
+  const reloadLastYearRows = useCallback(async (): Promise<LastYearRow[] | null> => {
+    const want = `${client.id}|${financialYear}`;
+    try {
+      const rows = await loadLastYearRows(client.id, financialYear);
+      if (scope.current !== want) return null;
+      lastYearRef.current = rows;
+      setLastYearRows(rows);
+      return rows;
+    } catch (e) {
+      toast.error("Could not read the figures brought from last year: " + (e instanceof Error ? e.message : String(e)));
+      return null;
+    }
+  }, [client.id, financialYear]);
+  useEffect(() => {
+    lastYearRef.current = [];
+    setLastYearRows(null);
+    void reloadLastYearRows();
+  }, [reloadLastYearRows]);
+  const frozenRow = useCallback((key: LastYearKey) => lastYearRows?.find((r) => r.key === key), [lastYearRows]);
   /** Interest u/s 50 the working finds by itself: its sources and what a person decided on a line. */
   const reloadInterest = useCallback(async () => {
     const want = `${client.id}|${financialYear}`;
@@ -926,6 +959,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       toast.error('This change needs the duty for that figure (Settings › User Control › Roles & Responsibilities). Your change was not made.');
       return;
     }
+    const held = frozenClash(lastYearRef.current, key, docsRef.current[key], changed);
+    if (held.length) {
+      toast.error(`${held.map((k) => PLACES[k].label).join(', ')}: from last year's return and frozen. Change it on Portal data, Last year, with the duty "Edit figures brought from last year". Your change was not made.`, { id: 'gstr9-last-year' });
+      return;
+    }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;
     if (!opts?.stamp) { edited.current = true; theirsLast.current = false; }
     docsRef.current = next;
@@ -941,6 +979,20 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }
     schedule();
   }, [readOnly, isStaff, locked, canEditSource, canEditHsn, canEditReasons, can, schedule]);
+
+  const canEditLastYear = !readOnly && can(LAST_YEAR_DUTY, client.id);
+  const setLastYearFigure = useCallback<WorkspaceValue['setLastYearFigure']>(async (key, value, reason) => {
+    try {
+      await changeLastYear(client.id, financialYear, key, value, reason);
+      const row = (await reloadLastYearRows())?.find((r) => r.key === key);
+      if (!row) return false;
+      update(PLACES[key].doc, (d) => putValue(d, key, standing(row)), { action: value === null ? "Put last year's figure back" : "Changed a figure brought from last year" });
+      return true;
+    } catch (e) {
+      toast.error('Could not save: ' + (e instanceof Error ? e.message : String(e)));
+      return false;
+    }
+  }, [client.id, financialYear, reloadLastYearRows, update]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -1191,6 +1243,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   useLiveChanges(['annual_return_payable_setoffs', 'gst_drc03_filings'], { ...what, own: true }, reloadPayables);
   useLiveChanges(['annual_return_interest_dates'], what, reloadInterestDate);
+  useLiveChanges(['annual_return_last_year'], what, async () => { await reloadLastYearRows(); });
   useLiveChanges(['annual_return_interest_overrides', 'gst_cash_ledger_entries', 'gst_credit_ledger_transactions'], { ...what, own: true, minGapMs: 5_000 }, reloadInterest);
   useLiveChanges(['gst_filed_returns', 'gst_refund_applications'], { ...what, own: true, minGapMs: 15_000 }, async () => {
     await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates(), reloadRowSources(), reloadInterest()]);
@@ -1399,6 +1452,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     interestDate,
     canSetInterestDate,
     setInterestDate,
+    lastYearRows,
+    frozenRow,
+    reloadLastYearRows,
+    canEditLastYear,
+    setLastYearFigure,
     interestOverrides,
     canExcludeInterest,
     canAmendInterest,

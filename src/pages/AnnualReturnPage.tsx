@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
+import { LastYearProvider } from '@/components/gstr9/lastyear/LastYearProvider';
 import { useWorkspace, WorkspaceClient, WorkspaceProvider } from '@/components/gstr9/WorkspaceContext';
 import { STEPS, stepByKey } from '@/components/gstr9/steps/registry';
 import { NO_9C_LABEL, NO_9C_TITLE, STEP_ALIASES, stepOff } from '@/components/gstr9/overview/steps';
@@ -156,7 +157,7 @@ const AnnualReturnPage: React.FC = () => {
     }
     return (
       <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-        <HelpProvider><AnnualWorkingPhone backTo={isStaff ? `/annual-return?fy=${financialYear}` : undefined} /></HelpProvider>
+        <LastYearProvider><HelpProvider><AnnualWorkingPhone backTo={isStaff ? `/annual-return?fy=${financialYear}` : undefined} /></HelpProvider></LastYearProvider>
       </WorkspaceProvider>
     );
   }
@@ -218,7 +219,7 @@ const AnnualReturnPage: React.FC = () => {
         </Card>
       ) : (
         <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-          <AnnualPullProvider><HelpProvider><Workspace pickers={<>{clientPicker}{fyPicker}</>} /></HelpProvider></AnnualPullProvider>
+          <AnnualPullProvider><LastYearProvider><HelpProvider><Workspace pickers={<>{clientPicker}{fyPicker}</>} /></HelpProvider></LastYearProvider></AnnualPullProvider>
         </WorkspaceProvider>
       )}
     </div>

@@ -9,6 +9,7 @@ export const LIVE_TABLES = {
     'annual_return_payable_setoffs',
     'annual_return_interest_dates',
     'annual_return_interest_overrides',
+    'annual_return_last_year',
     'tally_company_matches',
     'annual_books_reads',
     'annual_papers',

@@ -142,6 +142,16 @@ if (annualLedgersCheck.status !== 0) {
 }
 console.log('verify-annual-ledgers: OK');
 
+// what last year's GSTR-9 / 9C brings in, and its freeze (docs/GSTR9_9C_WORKINGS.md §90)
+const annualLastYearCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-last-year.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (annualLastYearCheck.status !== 0) {
+  process.stdout.write(annualLastYearCheck.stdout ?? '');
+  process.stderr.write(annualLastYearCheck.stderr ?? '');
+  console.error('typecheck: FAILED — figures of last year are filled, asked or frozen differently (src/lib/gstr9/lastYear.ts, filed9cPdf.ts, docs §90).');
+  process.exit(1);
+}
+console.log('verify-annual-last-year: OK');
+
 // one layout per GSTR-9 / 9C difference, its rows adding up; a reason carried into 12F / 14T (docs/GSTR9_9C_WORKINGS.md §86)
 const remarkViewCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-remark-view.mjs')], { cwd: ROOT, encoding: 'utf8' });
 if (remarkViewCheck.status !== 0) {
