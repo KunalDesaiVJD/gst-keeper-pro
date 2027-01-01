@@ -8,6 +8,7 @@ import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { twinLines } from '@/lib/gstr9/sharedRemarks';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { reportedLead } from '@/lib/gstr9/remarkRules';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
 import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
@@ -33,7 +34,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
   const value = docs.gstr9c[field] ?? '';
   /** 12F and 14T: the working's own reasons (c9Itc12.ts); with nothing left to explain there is nothing to type. */
   const auto = d?.explained?.text ?? '';
-  const autoOnly = !!d?.explained && !d.requiresReason && !d.shared;
+  const autoOnly = !!d?.explained && !d.explained.mayWrite && !d.requiresReason && !d.shared;
   const just = d?.justification?.text ?? '';
   const line = (diffKey && GSTR9C_LINKED_REASONS[diffKey]?.line) || 'the difference line';
   const differ = !!d && reasonsDiffer(just, value);
@@ -82,7 +83,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
       )}
       {d?.explained?.reported && (
         <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
-          <span className="font-medium">No remark needed: </span>{d.explained.reported}
+          <span className="font-medium">{reportedLead(d.explained)}: </span>{d.explained.reported}
         </div>
       )}
       {differ ? (
