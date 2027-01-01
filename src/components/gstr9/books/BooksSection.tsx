@@ -16,7 +16,7 @@ import {
   booksMonths, booksPoints, MATCH_TALLY_DUTY, monthWords, READ_TALLY_DUTY, STATUS_WORDS, type BooksEntry, type BooksLedger,
 } from '@/lib/gstr9/books/books';
 import { loadBooksEntries } from '@/lib/gstr9/books/booksStore';
-import { listTallyCompanies, matchCompany, readTally, unmatchCompany, type ReadProgress, type TallyCompany } from '@/lib/gstr9/books/tallyClient';
+import { companyNameFits, listTallyCompanies, matchCompany, readTally, unmatchCompany, type ReadProgress, type TallyCompany, type NameFit } from '@/lib/gstr9/books/tallyClient';
 import { StepNotice } from '../notices/StepNotices';
 import { Money, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
@@ -68,7 +68,7 @@ export const BooksSection: React.FC = () => {
       {points.map((p) => <StepNotice key={p.key} id={`books-${p.key}`} level={p.stop ? 'todo' : 'note'} short={p.short}>{p.text}</StepNotice>)}
       <SectionCard
         title="Books from Tally"
-        description={match ? <>Matched with <b className="font-medium text-foreground">{match.companyName}</b> by {match.on === 'gstin' ? `GSTIN ${match.gstin}` : `PAN: ${match.reason}`}, {match.by ?? 'staff'}, {fmtWhen(match.at)}</> : 'Open this client’s company in Tally on this PC, then match it once.'}
+        description={match ? <>Matched with <b className="font-medium text-foreground">{match.companyName}</b> by {match.on === 'gstin' ? `GSTIN ${match.gstin}` : `${match.on === 'pan' ? 'PAN' : 'name'}${match.reason ? `: ${match.reason}` : ''}`}, {match.by ?? 'staff'}, {fmtWhen(match.at)}</> : 'Open this client’s company in Tally on this PC, then match it once.'}
         actions={busy ? (
           <Button size="sm" variant="outline" onClick={() => stop.current?.abort()}>Stop</Button>
         ) : (
@@ -202,30 +202,40 @@ export const EntriesDialog: React.FC<{ readId: string; ledger: BooksLedger; fy: 
 };
 
 const MatchDialog: React.FC<{ clientId: string; gstin: string; onClose: () => void; onDone: () => void }> = ({ clientId, gstin, onClose, onDone }) => {
-  const [list, setList] = useState<TallyCompany[] | null>(null);
+  const [list, setList] = useState<(TallyCompany & { nameFit: NameFit })[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  // A GSTIN or PAN of someone else is never this client; with neither in Tally, the name decides.
+  const fit = (c: TallyCompany): 'gstin' | 'pan' | 'name' | null =>
+    (c.gstins.length ? (c.gstins.includes(gstin) ? 'gstin' : null) : c.pan ? (c.pan === gstin.slice(2, 12) ? 'pan' : null) : 'name');
   const look = () => {
     setList(null); setError(null);
-    listTallyCompanies().then((l) => { setList(l); setSel(l.find((c) => c.gstins.includes(gstin))?.guid ?? null); }, (e: Error) => setError(e.message));
+    listTallyCompanies()
+      .then(async (l) => { const fits = l.length ? await companyNameFits(clientId, l.map((c) => c.name)) : {}; return l.map((c) => ({ ...c, nameFit: fits[c.name] ?? 'other' })); })
+      .then((l) => {
+        setList(l);
+        const named = l.filter((c) => fit(c) && c.nameFit === 'same');
+        setSel((l.find((c) => c.gstins.includes(gstin)) ?? (named.length === 1 ? named[0] : undefined))?.guid ?? null);
+      })
+      .catch((e: Error) => setError(e.message));
   };
   useEffect(look, []); // eslint-disable-line react-hooks/exhaustive-deps -- asked once; "Look again" asks anew
-  const fit = (c: TallyCompany): 'gstin' | 'pan' | null => (c.gstins.includes(gstin) ? 'gstin' : !c.gstins.length && c.pan && c.pan === gstin.slice(2, 12) ? 'pan' : null);
   const c = list?.find((x) => x.guid === sel);
   const how = c ? fit(c) : null;
+  const asks = !!c && (how === 'pan' || how === 'name') && c.nameFit !== 'same';
   const save = async () => {
     if (!c) return;
     setSaving(true);
-    try { await matchCompany(clientId, c, how === 'pan' ? reason : ''); toast.success(`Matched with ${c.name}`); onDone(); } catch (e) { toast.error((e as Error).message); setSaving(false); }
+    try { await matchCompany(clientId, c, asks ? reason.trim() : ''); toast.success(`Matched with ${c.name}`); onDone(); } catch (e) { toast.error((e as Error).message); setSaving(false); }
   };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Match the Tally company</DialogTitle>
-          <DialogDescription>Companies open in Tally on this PC. Only one holding GSTIN <span className="font-mono">{gstin}</span> can be matched.</DialogDescription>
+          <DialogDescription>Companies open in Tally on this PC. This client is <span className="font-mono">{gstin}</span>. Where Tally holds no GSTIN, the company name decides.</DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!list && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Asking Tally…</p>}
@@ -238,21 +248,21 @@ const MatchDialog: React.FC<{ clientId: string; gstin: string; onClose: () => vo
                 <input type="radio" name="tally-company" className="mt-1" disabled={!f} checked={sel === x.guid} onChange={() => setSel(x.guid)} />
                 <span><b className="font-medium">{x.name}</b>
                   <span className="block text-xs text-muted-foreground">
-                    {x.gstins.length ? x.gstins.join(', ') : x.pan ? `No GSTIN in Tally; PAN ${x.pan}` : 'No GSTIN or PAN in Tally: enter the GSTIN in its GST details (F11) first'}
-                    {x.gstins.length && !f ? ' · another GSTIN' : ''}
+                    {x.gstins.length ? x.gstins.join(', ') : x.pan ? `No GSTIN in Tally; PAN ${x.pan}` : 'No GSTIN or PAN in Tally'}
+                    {!f ? (x.gstins.length ? ' · another GSTIN' : ' · another PAN') : f === 'gstin' ? '' : x.nameFit === 'same' ? ' · same name as this client' : x.nameFit === 'shared' ? ' · another client has this name too' : ' · a different name'}
                   </span>
                 </span>
               </label>
             );
           })}
         </div>
-        {how === 'pan' && (
-          <label className="space-y-1 text-sm"><span>Tally holds only the PAN. How do you know this company is this client’s GSTIN?</span>
+        {asks && (
+          <label className="space-y-1 text-sm"><span>{c!.nameFit === 'shared' ? 'Another client has the same name.' : 'The name in Tally is different.'} How do you know this company is this client’s?</span>
             <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} /></label>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={look} disabled={!list && !error}>Look again</Button>
-          <Button onClick={() => void save()} disabled={!how || saving || (how === 'pan' && reason.trim().length < 10)}><BookOpen className="mr-1.5 h-4 w-4" aria-hidden />Match this company</Button>
+          <Button onClick={() => void save()} disabled={!how || saving || (asks && reason.trim().length < 10)}><BookOpen className="mr-1.5 h-4 w-4" aria-hidden />Match this company</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

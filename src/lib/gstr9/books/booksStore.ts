@@ -18,7 +18,7 @@ export async function loadBooksState(clientId: string, fy: string): Promise<Book
     checks: (x.checks ?? {}) as Partial<BooksChecks>, note: x.note, by: x.started_by_name, startedAt: x.started_at, finishedAt: x.finished_at, entriesDeletedAt: x.entries_deleted_at,
   }));
   return {
-    match: m.data ? { id: m.data.id, companyGuid: m.data.company_guid, companyName: m.data.company_name, gstin: m.data.gstin, on: m.data.matched_on as 'gstin' | 'pan', reason: m.data.reason, by: m.data.matched_by_name, at: m.data.matched_at } : null,
+    match: m.data ? { id: m.data.id, companyGuid: m.data.company_guid, companyName: m.data.company_name, gstin: m.data.gstin, on: m.data.matched_on as 'gstin' | 'pan' | 'name', reason: m.data.reason, by: m.data.matched_by_name, at: m.data.matched_at } : null,
     read: reads.find((x) => x.status === 'complete' || x.status === 'untied') ?? null,
     running: reads.find((x) => x.status === 'reading') ?? null,
   };

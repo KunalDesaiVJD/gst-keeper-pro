@@ -2997,7 +2997,9 @@ working comes from it**.
   saves each batch under the person's own sign-in and answers "saved" before the next. Tally needs "TallyPrime acts as: Both". Never on a phone (`gst_require_not_phone`).
 - **Read only.** The same port accepts entries, so the Helper holds a fixed list of export requests, a page can never pass Tally XML, and `assertReadOnly` refuses anything that is not
   an export. Never add an Import or Execute request.
-- **The right client.** `tally_company_match` takes only a company holding the client's GSTIN; where Tally holds none, the PAN with a written reason. What may be read comes from
+- **The right client.** `tally_company_match` takes a company holding the client's GSTIN; where Tally holds none, the client's PAN; where it holds neither, the company
+  name (Kunal, 1 Jan 2027, `20270102130000`). The same name (`tally_name_key`: Pvt / Private, & / and, M/s, a year or "(from ...)" at the end do not count) needs nothing more; a
+  different name, or one two clients share, needs a written reason. Another GSTIN or PAN is always refused. What may be read comes from
   the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, and every answer of Tally must carry that company's GUID.
 - **Whole or not at all.** `annual_books_read_finish` decides: every month in, every entry balancing, and each ledger's opening plus its entries equal to Tally's closing (5 paise).
   Stock-in-Hand and Profit & Loss A/c are left out, as Tally works them out itself. Otherwise the read is "Does not tie" and says which ledger or entry. Only a read that ties may

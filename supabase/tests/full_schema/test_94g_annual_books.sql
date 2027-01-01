@@ -29,9 +29,19 @@ SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'C
 SELECT t.req(t.as_session('gm'));
 SELECT pg_temp.refused($$SELECT public.annual_books_read_start(t.id('cla'), '2025-26')$$, '%match the Tally company%', 'no match yet');
 SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', ARRAY['27BBBBB0000B1Z5'], 'AAAAA0000A', 'It is this client, seen')$$, '%is of GSTIN%', 'another client''s GSTIN');
-SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', '{}', 'ZZZZZ0000Z', 'It is this client, seen')$$, '%neither%', 'neither GSTIN nor PAN');
+SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', '{}', 'ZZZZZ0000Z', 'It is this client, seen')$$, '%of PAN%', 'another PAN, even with a reason');
 SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', '{}', 'AAAAA0000A')$$, '%Say how you know%', 'PAN only, no reason');
 SELECT t.passes($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', '{}', 'AAAAA0000A', 'Opened with the client')$$, 'PAN with a reason');
+-- by name (20270102130000)
+SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Some Other Co', '{}', '')$$, '%not this client''s name%', 'a different name, no reason');
+SELECT t.passes($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Some Other Co', '{}', '', 'Their trade name')$$, 'a different name with a reason');
+SELECT t.passes($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'M/s. CLIENT  A. Test (2025-26)', '{}', '')$$, 'the same name alone');
+SELECT t.eq((SELECT matched_on FROM public.tally_company_matches WHERE removed_at IS NULL), 'name', 'kept as matched by name');
+SELECT pg_temp.refused($$SELECT public.tally_company_match(t.id('clb'), 'g1', 'Anything', '{}', '', 'Said to be this one')$$, '%already matched%', 'one nameless company, one client');
+SELECT t.eq(public.tally_company_names(t.id('cla'), ARRAY['client a test', 'Other'])::text, '{"Other": "other", "client a test": "same"}', 'the names judged for the list');
+SELECT t.eq(has_function_privilege('anon', 'public.tally_name__fit(uuid, text)', 'execute')::text, 'false', 'the name rule is not callable by itself');
+SELECT t.eq(public.tally_name_key(a), public.tally_name_key(b), a || ' = ' || b) FROM (VALUES ('Rao & Co Pvt. Ltd. - (from 1-Apr-25)', 'RAO AND CO PRIVATE LIMITED'), ('Rao Steel FY 25-26', 'RAO STEEL'), ('M/S Rao Steel - 2025-2026', 'Rao Steel')) x(a, b);
+SELECT t.eq((public.tally_name_key('Rao Steel 2') = public.tally_name_key('Rao Steel'))::text, 'false', 'a number that is part of the name counts');
 SELECT t.passes($$SELECT public.tally_company_match(t.id('cla'), 'g1', 'Co', ARRAY['24AAAAA0000A1ZB', '27AAAAA0000A1Z5'], '')$$, 'by GSTIN, in place of the earlier match');
 SELECT t.eq((SELECT count(*) FROM public.tally_company_matches WHERE removed_at IS NULL)::text, '1', 'one match stands');
 

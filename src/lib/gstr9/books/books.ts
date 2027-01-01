@@ -5,7 +5,7 @@ export const MATCH_TALLY_DUTY = 'match_tally_company';
 export const READ_TALLY_DUTY = 'read_tally_books';
 
 export interface TallyMatch {
-  id: string; companyGuid: string; companyName: string; gstin: string; on: 'gstin' | 'pan'; reason: string | null; by: string | null; at: string;
+  id: string; companyGuid: string; companyName: string; gstin: string; on: 'gstin' | 'pan' | 'name'; reason: string | null; by: string | null; at: string;
 }
 export interface BooksChecks {
   untied: number;
