@@ -12,6 +12,8 @@ export const LIVE_TABLES = {
     'tally_company_matches',
     'annual_books_reads',
     'annual_papers',
+    'annual_drafts',
+    'annual_ledger_choices',
     'annual_filing_exceptions',
     'annual_return_ai_tables',
     'annual_return_builder_closes',

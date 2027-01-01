@@ -24,6 +24,8 @@ export type BooksStatus = 'reading' | 'complete' | 'untied' | 'stopped';
 export interface BooksRead {
   id: string; companyName: string; gstin: string; status: BooksStatus; monthsDone: string[]; entries: number;
   checks: Partial<BooksChecks>; note: string | null; by: string | null; startedAt: string; finishedAt: string | null;
+  /** Set 90 days after filing: only the entries behind a figure are left (§84). */
+  entriesDeletedAt?: string | null;
 }
 /** Debit plus. opening, closing, diff: the whole company; debits / credits: April to March, this GSTIN. */
 export interface BooksLedger { name: string; path: string[]; opening: number; closing: number; diff: number; debits: number[]; credits: number[]; gstin: string | null; dutyHead: string | null }

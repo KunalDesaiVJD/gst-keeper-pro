@@ -3027,3 +3027,26 @@ or **Not read** (with the reason and what to do). **No figure of a working comes
 - Paper B9 lists the papers, what each is and what was not read.
 
 Check: `node scripts/verify-annual-papers.mjs`, database test `test_94h_annual_papers.sql`.
+
+## 84. Prepare 9/9C from Tally (Kunal, 1 Jan 2027; phase 3)
+
+Portal data › **Prepare 9/9C** (and the same step on the phone) works the year's Tally entries (§82) into Sales, Purchases, Duties & Taxes and RCM. The engine computes the rest, as for typed
+figures. A person still answers, reviews, marks prepared, verifies and locks; **no GSTR-9C remark is written**, and nothing is filed.
+
+- **Switch** `annual_draft_from_tally` (Settings › Controls, can be set for one client), **test** by default: the draft is only compared with the working, ledger by ledger and month by month,
+  and the database refuses to write it. Staff get it only after the firm accepts the test on finished clients.
+- **Blanks only** (`src/lib/gstr9/books/apply.ts`). A typed figure stays and Tally's is listed beside it. A list already typed by totals, or under names Tally has no ledger for, takes no row: the
+  same money would be counted twice. A run changes only what an earlier run wrote and nobody touched; a row a person took out stays out. **Undo** takes out the draft and leaves people's figures.
+- **Arithmetic by rule** (`draft.ts`, `split.ts`): a ledger's rate comes from entries whose tax proves it, or from its name; an entry of several ledgers is split only where the tax settles which
+  bore what. Payments, set-offs, late fees and interest are not output tax or ITC.
+- **What Tally does not settle is asked** ("Needs you"), never guessed: the nature of income without GST, ITC that section 17(5) may block, the GSTR-9C expense head, an expense reverse charge may
+  fall on, reverse charge booked without a rate, GST booked with no bill beside it, the audited total. A suggestion is shown as one and counts only when a person takes it. Answers are kept
+  per client (`annual_ledger_choices`) for the next years.
+- **Written together or not at all** (`annual_draft_apply`, duty `read_tally_books`) through `save_annual_return_doc`, so versions, the freeze after Mark prepared, the lock and the change log
+  hold. It needs the latest read, and one that ties. The read a draft stands on is never pruned.
+- **Kept or deleted** (`annual_books_retention`, pg_cron daily): 90 days after GSTR-9 and GSTR-9C are both filed (no 9C filed: not before 90 days after 31 December), every Tally entry that touches
+  no ledger of the draft is deleted. The trial balance and the entries behind figures stay.
+- **Builders** are compared only: advances, unbilled revenue and the BU working are phase 4.
+- Paper B10 shows what was filled, the answers, and the figures kept as typed with Tally's beside them.
+
+Check: `node scripts/verify-annual-draft.mjs`, database test `test_94i_annual_draft.sql`.

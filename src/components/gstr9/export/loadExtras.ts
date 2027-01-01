@@ -22,6 +22,7 @@ import { withAnswers } from '@/lib/gstr9/helpAnswers';
 import { helpItems } from '@/lib/gstr9/helpCase';
 import { buildItcCase, remarkPrint, type Next3b } from '@/lib/gstr9/itcCase';
 import { loadNext3b } from '@/lib/gstr9/itcCaseApi';
+import { loadDraft } from '@/lib/gstr9/books/draftStore';
 import { loadBooksLedgers, loadBooksState } from '@/lib/gstr9/books/booksStore';
 import { loadPapers } from '@/lib/gstr9/papers/papersStore';
 import { readPortalHsn } from '@/lib/gstr9/portalHsn';
@@ -61,7 +62,7 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
   const asFiled = quiet(want('B6', 'A5'), () => loadAsFiledGstr3b(client.id, fy));
   const next = quiet(want('C2') || (isStaff && want('A5')), () => loadNext3b(client.id, fy));
   const caseOf = (next3b: Next3b[]) => buildItcCase({ docs, workings, setOffs: a.setOffs, next3b, leadDocs: [], financialYear: fy });
-  const [figures, bridge, carried, rcm, onRecord, chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers] = await Promise.all([
+  const [figures, bridge, carried, rcm, onRecord, chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft] = await Promise.all([
     quiet(want('C2'), async () => [...itcFigures({ docs, workings, itcCase: caseOf((await next) ?? []) }).values()].flatMap((f) => (f.calc ? [{ title: f.title, value: f.value, says: f.calc.says, parts: f.calc.parts.map(({ label, sign, value }) => ({ label, sign, value })) }] : []))),
     quiet(want('B7'), async () => { const held = await loadBridgeReturns(client.id, fy); return held.g1.length ? bridgeOf(fy, docs.portal, held) : null; }),
     quiet(want('C4'), () => loadCarriedEffects(client.id, fy, workings.ctx)),
@@ -91,6 +92,7 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
     }),
     quiet(want('B8'), async () => { const read = (await loadBooksState(client.id, fy))?.read; return read ? { read, ledgers: await loadBooksLedgers(read.id) } : null; }),
     quiet(want('B9'), () => loadPapers(client.id, fy)),
+    quiet(want('B10'), () => loadDraft(client.id, fy)),
   ]);
 
   const st = stepStatuses(docs, workings, a.period);
@@ -98,7 +100,7 @@ export async function loadPaperExtras(a: ExtrasFor): Promise<PaperExtras> {
   const edits = since ? signedEditsOf(a.changeLog.filter((e) => Date.parse(e.changedAt) > Date.parse(since)), { t17: docs.gstr9.t17 ?? [], t18: docs.gstr9.t18 ?? [] }) : null;
   return {
     steps: STEP_META.filter((s) => !stepOff(s.key, workings.ctx.no9c) && (isStaff || s.key !== 'help')).map((s) => ({ key: s.key, label: st[s.key].label, tone: st[s.key].tone, detail: st[s.key].detail ?? '' })),
-    itcFigures: figures, bridge, carried, rcmCarried: rcm?.list, onRecord, builderChain: chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers,
+    itcFigures: figures, bridge, carried, rcmCarried: rcm?.list, onRecord, builderChain: chain, t15, filings, exception, interestDate, hsnRequired, help, books, papers, draft,
     ...(edits && anySignedEdit(edits) ? { signedEdits: signedEditsWords(edits) } : {}),
   };
 }

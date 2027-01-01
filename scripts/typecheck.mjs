@@ -48,6 +48,9 @@ if (tally.status !== 0) { process.stdout.write(tally.stdout ?? ''); process.stde
 const papers = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-papers.mjs')], { cwd: ROOT, encoding: 'utf8' });
 if (papers.status !== 0) { process.stdout.write(papers.stdout ?? ''); process.stderr.write(papers.stderr ?? ''); console.error('typecheck: FAILED — supporting papers (docs/GSTR9_9C_WORKINGS.md §83).'); process.exit(1); }
 
+const draft = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-draft.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (draft.status !== 0) { process.stdout.write(draft.stdout ?? ''); process.stderr.write(draft.stderr ?? ''); console.error('typecheck: FAILED — the draft from Tally (docs/GSTR9_9C_WORKINGS.md §84).'); process.exit(1); }
+
 const hidden = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-hidden-columns.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(hidden.stdout ?? '');
 process.stderr.write(hidden.stderr ?? '');
