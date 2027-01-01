@@ -236,6 +236,10 @@ export const payableComponent = (side: 'output' | 'input', key: string, h?: TaxH
     case 'drc03Bvp': return { step: 'review', label: 'Review › Differences (lines closed as Paid through DRC-03)' };
     case 'prevExcess': return { step: 'review', label: 'Review › Differences (lines closed as Previous FY excess tax adjusted)' };
     case 'c16': return { step: 'gstr9c', tab: { gstr9ctab: '16' }, label: 'GSTR-9C › Table 16' };
+    case 'late3bInterest': return { step: 'portal', label: 'Portal data › GSTR-3B' };
+    case 'outInterest': return { step: 'duties', label: 'Duties & Taxes › Output' };
+    case 'itcInterest': return { step: 'itc', label: 'ITC reco' };
+    case 'cg186Interest': return salesCg();
     case 'r86b':
     case 'r86bInterest': return { step: 'gstr9', tab: { gstr9tab: '9' }, label: 'GSTR-9 › Table 9 › Rule 86B' };
     default: return undefined;

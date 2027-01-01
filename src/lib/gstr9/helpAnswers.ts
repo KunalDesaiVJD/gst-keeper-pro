@@ -25,7 +25,7 @@ import { GSTR9C_LINKED_REASONS, isGstr9cLine, linkedReasonField, sameReason } fr
 import { applyPortalImport, diffPortalImport } from './portalParser';
 import { clearFormulas, gstr3bIncoming } from './portalImport';
 import type { AsFiledReturn } from './store';
-import { drc03Available, drc03MatchesFY, SIDE_LABEL, type Drc03Filing, type PayableSide, type SetOff } from './payables';
+import { drc03Available, drc03InterestLeft, drc03MatchesFY, drc03Settles, sideInterest, SIDE_LABEL, type Drc03Filing, type PayableSide, type SetOff } from './payables';
 import { hasBlanks } from './remarkBlanks';
 import { tallyLine, tallyNeedsLook } from './remarkTally';
 import { effectOutOfDate, suggestFromRules } from './remarkEffects';
@@ -424,7 +424,7 @@ function setOffFixes(x: AnswerInput): HelpFix[] {
     if (!HEADS.some((h) => due[h] > w.tolerance)) return [];
     return (x.drc03s ?? []).filter((d) => drc03MatchesFY(d.financialYear, fy) && !/reject|draft|pending|fail/i.test(d.status ?? '')).flatMap((d): HelpFix[] => {
       const left = drc03Available(d, x.setOffs ?? []);
-      const tax = Object.fromEntries(HEADS.map((h) => [h, r2(Math.max(0, Math.min(due[h], left[h])))])) as unknown as Tax;
+      const tax = drc03Settles(due, left, Math.min(drc03InterestLeft(d, x.setOffs ?? []), sideInterest(w.payables[side].components)));
       if (!HEADS.some((h) => tax[h] > 0.004)) return [];
       const rest = Object.fromEntries(HEADS.map((h) => [h, r2(Math.max(0, due[h] - tax[h]))])) as unknown as Tax;
       const whole = HEADS.every((h) => rest[h] <= w.tolerance);

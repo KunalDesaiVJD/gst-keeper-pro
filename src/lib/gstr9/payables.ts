@@ -107,6 +107,30 @@ export const drc03Available = (d: Drc03Filing, setOffs: SetOff[]): Tax => {
   };
 };
 
+/** Interest a DRC-03 paid, still unused: what live set-offs took of it above its tax on any head (one figure for all heads, as the portal gives it). */
+export const drc03InterestLeft = (d: Drc03Filing, setOffs: SetOff[]): number => {
+  const used = setOffs.filter((o) => !o.deletedAt && o.drc03Id === d.id)
+    .reduce((a, o) => ({ i: a.i + o.tax.i, c: a.c + o.tax.c, s: a.s + o.tax.s, x: a.x + o.tax.x }), { i: 0, c: 0, s: 0, x: 0 });
+  const over = (['i', 'c', 's', 'x'] as const).reduce((n, h) => n + Math.max(used[h] - d.tax[h], 0), 0);
+  return Math.max(Math.round((d.interest - over) * 100) / 100, 0);
+};
+
+/** Interest u/s 50 in a side's payable, in all: the most of a DRC-03's interest that side can take. */
+export const sideInterest = (components: Array<{ key: string; value: Tax }>): number =>
+  components.filter((c) => /Interest$/.test(c.key)).reduce((n, c) => n + Math.max(c.value.i, 0) + Math.max(c.value.c, 0) + Math.max(c.value.s, 0) + Math.max(c.value.x, 0), 0);
+
+/** What a DRC-03 can settle of `due`: its tax head by head, then its interest over what is left. */
+export const drc03Settles = (due: Tax, left: Tax, interest: number): Tax => {
+  const out = { i: 0, c: 0, s: 0, x: 0 };
+  let pool = interest;
+  (['i', 'c', 's', 'x'] as const).forEach((h) => { out[h] = Math.max(0, Math.min(due[h], left[h])); });
+  (['i', 'c', 's', 'x'] as const).forEach((h) => {
+    const more = Math.min(Math.max(due[h], 0) - out[h], pool);
+    if (more > 0) { out[h] = Math.round((out[h] + more) * 100) / 100; pool -= more; }
+  });
+  return out;
+};
+
 /**
  * When Rule 43's shortfall started reaching Payables on the capital goods register alone (not only with the
  * Rule 42 switch on). Workings locked before it keep the earlier rule while locked.

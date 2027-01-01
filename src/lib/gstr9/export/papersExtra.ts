@@ -119,10 +119,10 @@ function interestLines(s: Spec, p: PaperBuilder, heads: Head[], title: string, l
   p.h2(title);
   const g = new Grid(s, p, [['INTEREST RUNS ON', 44], ['AMOUNT', 16], ['FROM', 13], ['FROM (WHAT)', 26], ['TO', 13], ['DAYS', 8], ['RATE', 8], ['INTEREST', 16]]);
   const sum = (t: Tax) => heads.reduce((a, h) => a + t[h], 0);
-  lines.forEach((l) => g.data(
+  lines.forEach((l) => (l.less ? g.data(l.label, null, day(l.from), null, null, null, null, sum(l.interest)) : g.data(
     `${l.label}${l.notUtilised ? ' (credit not utilised, rule 88B(3))' : l.typed ? ' (interest typed over)' : ''}`,
     sum(l.base), day(l.from), l.fromNote, day(l.to), int(l.days), `${(l.rate * 100).toFixed(0)}%`, sum(l.interest),
-  ));
+  )));
   g.total('TOTAL', null, null, null, null, null, null, lines.reduce((a, l) => a + sum(l.interest), 0));
 }
 
@@ -503,6 +503,19 @@ const SUPPLEMENT: Record<string, Sup> = {
     const I = c.x.interestDate;
     if (I?.interestTo) facts(s, p, 'Interest u/s 50', [['Runs up to', day(I.interestTo)], !c.forClient && I.setByName ? ['Date set by', `${I.setByName}${I.setAt ? ` on ${fmtDateTime(I.setAt)}` : ''}`] : null]);
     (['output', 'input'] as const).forEach((k) => interestLines(s, p, heads, `Interest in ${k === 'output' ? 'output' : 'input'} payables, line by line`, w.payables[k].components.flatMap((x) => x.lines ?? [])));
+    const parts = [...w.payables.output.components, ...w.payables.input.components];
+    const decided = parts.filter((x) => x.override);
+    if (decided.length) {
+      taxTable(s, p, heads, 'Interest left out or amended by the firm', decided.flatMap((x): Array<[string, Tax]> => [[`${x.label}: as worked out`, x.computed ?? x.value], [`${x.label}: as used`, x.value]]));
+      facts(s, p, 'Why', decided.map((x) => [x.label, `${x.override!.action === 'exclude' ? 'Left out' : 'Amount amended'}${c.forClient ? '' : ` by ${x.override!.byName}`} on ${day(x.override!.at.slice(0, 10))}: ${x.override!.reason}`]));
+    }
+    points(s, p, 'To read with the interest', [
+      ...parts.flatMap((x) => x.notes ?? []),
+      parts.some((x) => x.key === 'late3bInterest') && 'A GSTR-3B filed late: interest on the tax paid in cash only, less what lay in the electronic cash ledger from the due date to the filing (section 50(1) proviso, rule 88B(1)).',
+      parts.some((x) => x.key === 'outInterest') && 'Tax left out of its month’s GSTR-3B: interest on the whole tax, whatever lay in the ledgers (rule 88B(2)).',
+      parts.some((x) => x.key === 'itcInterest') && 'Excess ITC: interest only from the day, and to the extent, the credit ledger fell below it (section 50(3), rule 88B(3)).',
+      !!w.payables.autoInterest && totalOf(w.payables.autoInterest.paidMore) >= 1 && `The GSTR-3Bs paid more interest than the working finds by ${fmtHeads(w.payables.autoInterest.paidMore)}.`,
+    ]);
     if (w.payables.notCarried.length) taxTable(s, p, heads, 'Not carried into Payables', w.payables.notCarried.map((x) => [x.label, x.value]));
     const gap = less(w.payables.drc03Tax, w.payables.totals.payable);
     if (ALL_HEADS.some((h) => gap[h] > w.tolerance)) p.note(`DRC-03 named in the remarks comes to more than the payable by ${fmtHeads(gap)}.`);

@@ -38,7 +38,19 @@ export const PayableAlert: React.FC<{ where: 'overview' | 'review' | 'payables' 
     .filter((s) => s.bal > PAYABLE_EPS);
 
   const warnings: Array<{ id: string; short: string; node: React.ReactNode }> = [];
-  notCarried.forEach((n) => warnings.push({ id: `nc.${n.key}`, short: `${rupees(sumTax(n.value))} worked out but not in Payables`, node: n.key === 'r86b' ? (
+  // Interest that waits for a pull or came after the lock: one message; each line is on Payables (InterestWaiting).
+  const waits = notCarried.filter((n) => n.why);
+  if (waits.length) {
+    const sum = waits.reduce((a, n) => a + sumTax(n.value), 0);
+    const pulls = waits.some((n) => n.why === 'pull');
+    warnings.push({ id: 'interestwaits', short: pulls ? 'Interest waits for a pull' : `Interest of ${rupees(sum)} found after the lock`, node: (
+      <span key="interestwaits">
+        {waits.map((n) => `${n.label}${sumTax(n.value) > PAYABLE_EPS ? ` (${rupees(sumTax(n.value))})` : ''}`).join('. ')}. It is not in the payable.
+        {where !== 'payables' && <button type="button" className="ml-1 text-primary hover:underline" onClick={() => open()}>Open Payables</button>}
+      </span>
+    ) });
+  }
+  notCarried.filter((n) => !n.why).forEach((n) => warnings.push({ id: `nc.${n.key}`, short: `${rupees(sumTax(n.value))} worked out but not in Payables`, node: n.key === 'r86b' ? (
     <span key={n.key}>
       {n.label}: <span className="font-semibold tabular-nums">{rupees(sumTax(n.value))}</span> is not in Payables.
       <button type="button" className="ml-1 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>Open Rule 86B</button>

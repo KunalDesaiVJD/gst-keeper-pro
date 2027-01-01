@@ -494,8 +494,10 @@ function tableFindings({ docs, workings: w }: HelpInput, bu: boolean): HelpFindi
       target: { step: 'gstr9', tab: { gstr9tab: '15' }, label: 'GSTR-9 › Table 15' },
     });
   }
-  w.payables.notCarried.forEach((n) => out.push({
-    id: `pay.${n.key}`, step: 'payables', level: 'wrong', title: `Not carried to Payables: ${n.label}`, what: `${taxWords(n.value)} is found by the working, but Payables does not ask for it.`,
+  w.payables.notCarried.forEach((n, k) => out.push({
+    id: n.why ? `pay.${n.key}.${k}` : `pay.${n.key}`, step: 'payables', level: n.why ? 'check' : 'wrong',
+    title: n.why === 'pull' ? 'Interest u/s 50 waits for a pull' : n.why === 'locked' ? 'Interest u/s 50 found after the lock' : `Not carried to Payables: ${n.label}`,
+    what: n.why ? `${n.label}${HEADS.some((h) => Math.abs(n.value[h]) > 0.004) ? ` (${taxWords(n.value)})` : ''}. ${n.why === 'pull' ? 'Pull what the interest needs on Payables.' : 'A person with the duty can amend it into the payable, or leave it out.'}` : `${taxWords(n.value)} is found by the working, but Payables does not ask for it.`,
     amount: Math.max(...HEADS.map((h) => Math.abs(n.value[h]))), fixes: [], target: { step: 'payables', label: 'Payables & set-off' },
   }));
   const wo = w.writeOff;

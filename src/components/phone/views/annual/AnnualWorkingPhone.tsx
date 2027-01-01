@@ -31,7 +31,7 @@ import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { typedAmount, useT13Import } from '@/components/gstr9/reco/useT13Import';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
-import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
+import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type PayableSideWorking, type StepKey } from '@/lib/gstr9/engine';
 import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
 import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
@@ -49,6 +49,8 @@ import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { misnamedNonGst, MISNAMED_WHY, rowMessages } from '@/lib/gstr9/rightRows';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { AnnualReversalPhone } from './AnnualReversalPhone';
+import { InterestOverrideControls, OverrideSaid } from '@/components/gstr9/payables/InterestOverrideControls';
+import { isInterestLine } from '@/lib/gstr9/autoInterest';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
 import { MONTH_LABEL } from '@/lib/gstr9/engine';
@@ -729,14 +731,22 @@ const TablesView: React.FC = () => {
   );
 };
 
-// ── Payables & set-off (read only) ───────────────────────────────────────
+// ── Payables & set-off ───────────────────────────────────────────────────
+/** Under an interest line: what it rests on, what was decided on it, and the two actions by duty. */
+const InterestPhoneLine: React.FC<{ l: PayableSideWorking['components'][number] }> = ({ l }) => (
+  <span className="block space-y-1 whitespace-normal">
+    {l.notes?.map((n) => <span key={n} className="block">{n}</span>)}
+    {l.override && <OverrideSaid over={l.override} computed={l.computed ?? l.value} />}
+    <InterestOverrideControls line={l.key} label={l.label} computed={l.computed ?? l.value} over={l.override} />
+  </span>
+);
 const PayablesView: React.FC = () => {
   const { workings: w, setOffs } = useWorkspace();
   const p = w.payables;
   const payable = sumTax(p.totals.payable);
   const set = sumTax(p.totals.setOff);
   const balance = sumTax(p.totals.balance);
-  const lines = (['output', 'input'] as const).flatMap((side) => p[side].components.filter((c) => Math.abs(sumTax(c.value)) >= 0.5).map((c) => ({ side, ...c })));
+  const lines = (['output', 'input'] as const).flatMap((side) => p[side].components.filter((c) => Math.abs(sumTax(c.value)) >= 0.5 || c.override).map((c) => ({ side, ...c })));
   const live = setOffs.filter((x) => !x.deletedAt);
   return (
     <PhonePage title="Payables" back>
@@ -744,7 +754,7 @@ const PayablesView: React.FC = () => {
         sub={`${inr(set)} of ${inr(payable)} set off`} />
       <ListGroup label={`What makes it up · ${lines.length}`}>
         {lines.length ? lines.map((l) => (
-          <ListRow key={`${l.side}.${l.key}`} title={`${l.side === 'output' ? 'Output' : 'Input'} · ${l.label}`} trailing={<span className="font-semibold">{inr(sumTax(l.value))}</span>} />
+          <ListRow key={`${l.side}.${l.key}`} title={`${l.side === 'output' ? 'Output' : 'Input'} · ${l.label}`} sub={isInterestLine(l.key) ? <InterestPhoneLine l={l} /> : undefined} trailing={<span className="font-semibold">{inr(sumTax(l.value))}</span>} />
         )) : <ListRow title="Nothing payable" sub="Output and input both net to nil or excess" />}
       </ListGroup>
       <ListGroup label={`Set off · ${live.length}`}>
@@ -757,7 +767,14 @@ const PayablesView: React.FC = () => {
       {p.notCarried.length ? (
         <div role="note" className="flex items-start gap-2 rounded-xl bg-warning/15 px-3.5 py-3 text-[13px]">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-          <span>{p.notCarried.map((x) => x.label).join(', ')}: computed but not carried to Payables.</span>
+          <span className="space-y-1.5">
+            {p.notCarried.map((x, k) => (
+              <span key={`${x.key}-${k}`} className="block">
+                {x.label}{sumTax(x.value) >= 0.5 ? ` (${inr(sumTax(x.value))})` : ''}: not in Payables{x.why === 'pull' ? '; the pull is started on the desktop' : ''}.
+                {isInterestLine(x.key) && <span className="mt-1 block"><InterestOverrideControls line={x.key} label={x.label} computed={x.value} /></span>}
+              </span>
+            ))}
+          </span>
         </div>
       ) : null}
       <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">

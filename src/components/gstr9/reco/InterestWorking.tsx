@@ -79,11 +79,11 @@ export const InterestWorking: React.FC<{
   const rows: FigRow[] = lines.map((l) => ({
     key: l.key,
     label: l.label,
-    note: l.notUtilised ? <span className="text-muted-foreground">credit not utilised (rule 88B(3)): no interest</span>
+    note: l.less ? undefined : l.notUtilised ? <span className="text-muted-foreground">credit not utilised (rule 88B(3)): no interest</span>
       : l.typed ? <span className="text-muted-foreground">interest typed over the formula</span> : undefined,
     values: { amt: of(l.base, head), int: of(l.interest, head) },
-    cells: {
-      from: <span className="tabular-nums" title={l.fromNote}>{fmtDay(l.from)} <span className="text-muted-foreground">({l.fromNote})</span></span>,
+    cells: l.less ? { from: <span className="tabular-nums">{fmtDay(l.from)} <span className="text-muted-foreground">(paid)</span></span> } : {
+      from: <span className="tabular-nums" title={l.fromNote}>{fmtDay(l.from)} <span className="block text-xs text-muted-foreground">({l.fromNote})</span></span>,
       to: <span className="tabular-nums">{fmtDay(l.to)}</span>,
       days: <span className="tabular-nums">{l.days}</span>,
       rate: <span className="tabular-nums">{(l.rate * 100).toFixed(0)}%</span>,
@@ -112,7 +112,7 @@ export const InterestWorking: React.FC<{
             />
           ) : <div className="text-xs text-muted-foreground">Nothing short: no interest u/s 50.</div>}
           <div className="text-[11px] text-muted-foreground">
-            Simple interest: amount × 18% × days ÷ 365. Days run from the day after “From” up to the date above. Each line starts on the date the law sets: a month reversed short from that month’s GSTR-3B due date (s.50), the Rule 42 year-end true-up from 1 April after the year (rule 42(2)). What a later GSTR-3B reversed stops there, and what the year’s final does not need carries none.
+            Simple interest: amount × 18% × days ÷ 365. Days run from the day after “From” up to the date above. Each line starts on the date the law sets: a month reversed short from that month’s GSTR-3B due date (s.50), the Rule 42 year-end true-up from 1 April after the year (rule 42(2)). What a later GSTR-3B reversed stops there, and what the year’s final does not need carries none. On a GSTR-3B filed late it runs on the tax paid in cash only; on tax left out of its month’s GSTR-3B, on the whole tax (rule 88B).
           </div>
         </>
       )}

@@ -8,6 +8,8 @@ import { sumTax } from '../overview/steps';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { payableComponent, payablesRegister } from '../figure/targetsFinish';
 import { InterestWorking } from '../reco/InterestWorking';
+import { isInterestLine } from '@/lib/gstr9/autoInterest';
+import { InterestOverrideControls, OverrideSaid } from './InterestOverrideControls';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST / UTGST'], ['x', 'Cess']];
 
@@ -68,10 +70,17 @@ export const PayableDisclosure: React.FC<{ side: PayableSide; data: PayableSideW
           {data.components.map((c) => (
             <React.Fragment key={c.key}>
               <Row label={c.label} value={c.value} tolerance={tolerance} tone="muted" link={(h) => payableComponent(side, c.key, h)} />
-              {c.lines && c.lines.length > 0 && (
+              {(isInterestLine(c.key) || (c.lines && c.lines.length > 0)) && (
                 <tr>
-                  <td colSpan={HEADS.length + 2} className="border-b px-2 py-1">
-                    <InterestWorking lines={c.lines} withDate={false} label="How this interest is worked" />
+                  <td colSpan={HEADS.length + 2} className="space-y-1 border-b px-2 py-1">
+                    {c.lines && c.lines.length > 0 && <InterestWorking lines={c.lines} withDate={false} label={c.override ? 'How the interest worked out is made up' : 'How this interest is worked'} />}
+                    {c.notes?.map((n) => <p key={n} className="text-[11px] text-muted-foreground">{n}</p>)}
+                    {isInterestLine(c.key) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        {c.override ? <OverrideSaid over={c.override} computed={c.computed ?? c.value} /> : <span />}
+                        <InterestOverrideControls line={c.key} label={c.label} computed={c.computed ?? c.value} over={c.override} />
+                      </div>
+                    )}
                   </td>
                 </tr>
               )}

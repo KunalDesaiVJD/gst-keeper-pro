@@ -10,11 +10,12 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { toChangeLogEntry, type ChangeLogEntry } from './audit';
 import { normalizeDoc, normalizeDocs } from './defaults';
+import type { InterestOverride } from './autoInterest';
 import type { Drc03Filing, PayableSide, SetOff, SetOffMethod } from './payables';
 import { gstr9Fp, periodsForFY } from './portalParser';
 import type { Gstr3bState } from './qrmpQuarters';
 import { nextFyAmendPeriods, type FiledG1Month } from './portalBridge';
-import { AnnualReturnDocs, DocKey, DOC_KEYS } from './types';
+import { AnnualReturnDocs, DocKey, DOC_KEYS, type Tax } from './types';
 
 export type PeriodStatus = 'not_started' | 'in_progress' | 'locked';
 
@@ -853,6 +854,39 @@ export async function loadInterestDate(clientId: string, financialYear: string):
 export async function saveInterestDate(clientId: string, financialYear: string, interestTo: string | null): Promise<void> {
   const { error } = await supabase.rpc('annual_return_interest_date_set', {
     p_client_id: clientId, p_financial_year: financialYear, p_interest_to: interestTo,
+  });
+  if (error) throw new Error(error.message.replace(/^ANNUAL_RETURN_[A-Z_]+:\s*/, ''));
+}
+
+// ─── An interest line left out or amended by a person (autoInterest.ts, 20270101120000) ────
+
+export async function loadInterestOverrides(clientId: string, financialYear: string): Promise<Record<string, InterestOverride>> {
+  const { data, error } = await supabase
+    .from('annual_return_interest_overrides')
+    .select('line, action, igst, cgst, sgst, cess, reason, computed, set_by_name, set_at')
+    .eq('client_id', clientId)
+    .eq('financial_year', financialYear);
+  // Before 20270101120000 is applied the table is not there: no line is left out or amended.
+  if (error && (error.code === 'PGRST205' || error.code === '42P01' || /does not exist|schema cache/i.test(error.message))) return {};
+  if (error) throw error;
+  return Object.fromEntries((data ?? []).map((r) => {
+    const was = (r.computed ?? {}) as Partial<Tax>;
+    return [r.line, {
+      line: r.line, action: r.action as InterestOverride['action'],
+      amount: r.action === 'amend' ? { i: n(r.igst), c: n(r.cgst), s: n(r.sgst), x: n(r.cess) } : null,
+      reason: r.reason, computed: { i: n(was.i), c: n(was.c), s: n(was.s), x: n(was.x) },
+      byName: r.set_by_name ?? 'Staff', at: r.set_at,
+    }];
+  }));
+}
+
+/** Leave a line out, amend its amount, or (remove) go back to the one worked out. By duty; open on a locked working. */
+export async function saveInterestOverride(
+  clientId: string, financialYear: string, line: string, action: InterestOverride['action'] | 'remove', amount: Tax | null, reason: string, computed: Tax,
+): Promise<void> {
+  const { error } = await supabase.rpc('annual_return_interest_override_set', {
+    p_client_id: clientId, p_financial_year: financialYear, p_line: line, p_action: action,
+    p_amount: amount ? { ...amount } : null, p_reason: reason, p_computed: { ...computed },
   });
   if (error) throw new Error(error.message.replace(/^ANNUAL_RETURN_[A-Z_]+:\s*/, ''));
 }

@@ -86,6 +86,7 @@ const Annexure3: React.FC = () => {
   if (w.r86b && hasAny(w.r86b)) extra.push({ id: 'r86b', kind: 'computed', value: w.r86b, label: `${5 + extra.length}. Rule 86B: output tax to be paid in cash (above 99% from the credit ledger), with interest u/s 50`, hint: 'GSTR-9 › Rule 86B: months above ₹50 lakh with less than 1% of the output tax paid in cash, output side' });
   if (hasAny(w.prevExcess)) extra.push({ id: 'prevExcess', kind: 'computed', value: w.prevExcess, label: `${5 + extra.length}. Less: previous FY's excess tax already paid, adjusted in this year's GSTR-3B`, hint: 'The lines closed as “Previous FY excess tax adjusted”: row 1 holds it as payable, though last year paid it' });
   if (hasAny(w.drc03Bvp)) extra.push({ id: 'drc03Bvp', kind: 'computed', value: w.drc03Bvp, label: `${5 + extra.length}. Books-vs-portal lines closed as “Paid through DRC-03” (voluntary DRC-03)`, hint: 'Review › Differences: the tax of the lines closed as Paid through DRC-03, above what rows 1 to 4 already carry' });
+  if (hasAny(w.autoInterest)) extra.push({ id: 'autoInterest', kind: 'computed', value: w.autoInterest, label: `${5 + extra.length}. Interest u/s 50 on late GSTR-3Bs, tax paid late or unpaid and excess ITC`, hint: 'Payables: each interest line with its working, output side and input side' });
   const sumRows: FixedTaxRow[] = [
     ...extra,
     { id: 'total', kind: 'computed', value: w.total, emphasis: true, label: `Total (${Array.from({ length: 4 + extra.length }, (_, i) => i + 1).join(' + ')})`, hint: 'Signed, as the sheet (D46)' },

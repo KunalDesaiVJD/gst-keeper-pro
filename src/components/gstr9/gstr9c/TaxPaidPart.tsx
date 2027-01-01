@@ -193,12 +193,16 @@ export const Table11Card: React.FC = () => {
       GSTR9C_T11_KEYS.map((k): FormLine => {
         const base = { id: k, code: `11${k}`, label: T11_LABEL[k], heads: T11_TAX_ONLY.includes(k) ? TAX_HEADS : FORM_HEADS, fKey: `t11.${k}` };
         if (!W.addAuto || T11_TAX_ONLY.includes(k)) {
+          // 11H: unpaid interest on output tax, from Payables, until a figure is typed.
+          const paid = k === 'H' && !figs(C.t11?.H) ? W.t11.rows.H : null;
           return {
             ...base,
             mode: 'typed',
             stored: figs(C.t11?.[k]) ?? {},
             write: (d, v) => ({ ...d, t11: { ...d.t11, [k]: toRateRow(v ?? {}) } }),
-            ...(W.addAuto ? { source: 'Typed', sourceTitle: 'Payables works no interest, late fee or penalty on this tax; type it if any is due' } : {}),
+            ...(!W.addAuto ? {} : paid && TAX_KEYS.some((h) => (paid[h] ?? 0) > 0.004)
+              ? { stored: figs(paid) ?? {}, source: 'Payables', sourceTitle: 'Interest u/s 50 on output tax Payables shows still to be paid; typing here replaces it', link: payablesSide('output') }
+              : { source: 'Typed', sourceTitle: k === 'H' ? 'Payables shows no interest still to be paid on output tax; type it if any is due' : 'Payables works no late fee or penalty on this tax; type it if any is due' }),
           };
         }
         const key = k as Gstr9cT11AutoKey;

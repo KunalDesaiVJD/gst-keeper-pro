@@ -18,7 +18,7 @@ import {
   type ValTax,
 } from './types';
 
-/** Table 11 rows the working fills. 11H to 11K (interest, late fee, penalty, others) are typed. */
+/** Table 11 tax rows the working fills. 11I to 11K (late fee, penalty, others) are typed; 11H (interest) is filled while nothing is typed there (1 Jan 2027, docs §81). */
 export const T11_AUTO_KEYS = GSTR9C_T11_KEYS.filter((k) => !['H', 'I', 'J', 'K'].includes(k)) as Gstr9cT11AutoKey[];
 export type Gstr9cT11AutoKey = Exclude<Gstr9cT11Key, 'H' | 'I' | 'J' | 'K'>;
 /** Table 16 rows the working fills. 16F (penalty) is typed. */
@@ -179,6 +179,8 @@ export interface C9Additional {
     payable: Tax;
     setOff: Tax;
     unpaid: Tax;
+    /** Interest of the output side still unpaid: row H, unless typed. */
+    interest: Tax;
     /** Part of `unpaid` whose rate the books do not show: in "Others %" until typed at its rate. */
     untraced: Tax;
   };
@@ -218,6 +220,7 @@ export function c9Additional(x: {
     rows11[k] = t ?? auto11[k];
   });
   (['H', 'I', 'J', 'K'] as const).forEach((k) => { rows11[k] = { ...zRow(), ...(x.doc.t11?.[k] ?? {}) }; });
+  if (!any(rows11.H)) rows11.H = { ...zRow(), ...out.interest };
 
   const auto16: C9Additional['t16']['auto'] = {
     A: inp.tax.c, B: inp.tax.s, C: inp.tax.i, D: inp.tax.x,
@@ -233,7 +236,7 @@ export function c9Additional(x: {
 
   return {
     on: x.on,
-    t11: { rows: rows11, auto: auto11, typed: typed11, payable: out.gross, setOff: out.setOff, unpaid: out.tax, untraced: rated.untraced },
+    t11: { rows: rows11, auto: auto11, typed: typed11, payable: out.gross, setOff: out.setOff, unpaid: out.tax, interest: out.interest, untraced: rated.untraced },
     t16: { rows: rows16, auto: auto16, typed: typed16, payable: inp.gross, setOff: inp.setOff, unpaid: inp.tax, interest: inp.interest },
   };
 }

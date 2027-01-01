@@ -222,7 +222,7 @@ export function buildItcCase(input: {
   const pay = w.payables.input;
   if (holds(pay.payable) || holds(pay.setOff)) {
     block('payables', 'What the client pays back on ITC', [
-      ...pay.components.filter((c) => holds(c.value)).map((c) => ({ id: `p.${c.key}`, label: c.key === 'drc03Bvp' ? 'More to be paid by DRC-03, as the reasons say' : c.label.slice(0, 200), value: map((h) => c.value[h]), logic: /interest/i.test(c.key) ? 'Interest up to the date set on Payables.' : 'Carried to Payables by the working.', law: /interest/i.test(c.key) ? ['s50_3'] : ['r142_2'], where: 'Payables' })),
+      ...pay.components.filter((c) => holds(c.value)).map((c) => ({ id: `p.${c.key}`, label: c.key === 'drc03Bvp' ? 'More to be paid by DRC-03, as the reasons say' : c.label.slice(0, 200), value: map((h) => c.value[h]), logic: /interest/i.test(c.key) ? (c.override ? (c.override.action === 'exclude' ? 'Left out by the firm, with a reason.' : 'Amount typed by the firm, with a reason.') : 'Interest up to the date set on Payables.') : 'Carried to Payables by the working.', law: /interest/i.test(c.key) ? ['s50_3'] : ['r142_2'], where: 'Payables' })),
       { id: 'p.payable', label: 'To be paid', value: map((h) => pay.payable[h]), kind: 'total' as const, logic: 'What is due after the lines above.', law: [], where: 'Payables' },
       { id: 'p.setoff', label: 'Less: paid and recorded on Payables', value: map((h) => pay.setOff[h]), kind: 'sub' as const, logic: 'DRC-03 or GSTR-3B recorded as a set-off.', law: ['r142_2'], where: 'Payables' },
       { id: 'p.balance', label: 'Still to be paid', value: map((h) => pay.balance[h]), kind: 'total' as const, logic: 'Balance not yet covered by a payment.', law: [], where: 'Payables' },
