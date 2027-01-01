@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Fingerprint, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,11 @@ import { biometricName, isPasskeyCancel, passkeyErrorMessage, passkeyHintHere, p
  * Face ID / fingerprint (passkeys, 19 Dec 2026, docs/LOGIN_SECURITY.md §11):
  * when the person has a passkey on this device, "Unlock with Face ID" comes
  * first; the password is always there.
+ * The lock is a native modal <dialog> (1 Jan 2027): the browser puts it above
+ * everything and makes the rest of the page inert, whatever pop-up was open
+ * under it or opens later. As a plain layer it could be seen but not used
+ * while a pop-up (the Helper update window) was open beneath it: that pop-up
+ * took the clicks and the typing.
  */
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
 const WRITE_EVERY_MS = 10_000;
@@ -98,6 +103,26 @@ const IdleLock: React.FC = () => {
     return () => { live = false; };
   }, [user, locked]);
 
+  // Above every pop-up, the rest of the page inert. Also when the pop-up opens after the lock.
+  const showing = !!user && locked;
+  const box = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const d = box.current;
+    if (!showing || !d) return;
+    if (!d.open) d.showModal();
+    // Esc would close the pop-up underneath (or this box): it does nothing while locked.
+    const noEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', noEscape, true);
+    return () => {
+      window.removeEventListener('keydown', noEscape, true);
+      if (d.open) d.close();
+    };
+  }, [showing]);
+
   const opened = () => {
     try {
       localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
@@ -148,11 +173,14 @@ const IdleLock: React.FC = () => {
   if (!user || !locked) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-gradient-to-br from-primary/10 via-background to-primary/20 backdrop-blur-xl p-4"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={box}
+      // pointer-events-auto: an open pop-up switches the page's clicks off on <body>.
+      className="pointer-events-auto fixed inset-0 z-[1000] m-0 h-full max-h-none w-full max-w-none border-0 text-foreground flex items-center justify-center bg-gradient-to-br from-primary/10 via-background to-primary/20 backdrop-blur-xl p-4"
       aria-labelledby="idle-lock-title"
+      // Stays until the password (or passkey) is right; a click here never counts as a click outside a pop-up.
+      onCancel={(e) => e.preventDefault()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="w-full max-w-sm rounded-xl border bg-card shadow-2xl p-6 space-y-5 animate-fade-in">
         <div className="text-center space-y-3">
@@ -194,7 +222,7 @@ const IdleLock: React.FC = () => {
           <LogOut className="h-3 w-3" /> Not {user.firstName}? Sign out
         </button>
       </div>
-    </div>
+    </dialog>
   );
 };
 
