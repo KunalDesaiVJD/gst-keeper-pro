@@ -3000,7 +3000,7 @@ working comes from it**.
 - **The right client.** `tally_company_match` takes a company holding the client's GSTIN; where Tally holds none, the client's PAN; where it holds neither, the company
   name (Kunal, 1 Jan 2027, `20270102130000`). The same name (`tally_name_key`: Pvt / Private, & / and, M/s, a year or "(from ...)" at the end do not count) needs nothing more; a
   different name, or one two clients share, needs a written reason. Another GSTIN or PAN is always refused. What may be read comes from
-  the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, every line of Tally's answer must carry that company's name, and the open company of that name must still have the matched GUID (`confirmCompany`; two open companies of one name are refused). A real Tally gave no GUID for `$Guid:Company:##SVCurrentCompany` (1 Jan 2027), so it is never asked that way.
+  the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, every line of Tally's answer must carry that company's name, and the open company of that name must still have the matched GUID (`confirmCompany`; two open companies of one name are refused). The name is a field on the record's own line: a real Tally silently leaves a second part of the report out of its answer (1 Jan 2027), which had made every read stop.
 - **Whole or not at all.** `annual_books_read_finish` decides: every month in, every entry balancing, and each ledger's opening plus its entries equal to Tally's closing (5 paise).
   Stock-in-Hand and Profit & Loss A/c are left out, as Tally works them out itself. Otherwise the read is "Does not tie" and says which ledger or entry. Only a read that ties may
   feed a draft.
@@ -3009,7 +3009,8 @@ working comes from it**.
 - A month Tally cannot answer in time is asked in halves, down to a day. A stopped read goes on within a day from the months it holds. The last two finished reads are kept.
 - Duties `match_tally_company` and `read_tally_books` (Firm Admin and GST Manager on day one); client allotment applies. Tables in `20270102100000_annual_books_tally.sql`.
 - Paper B8 prints the read, its checks and the trial balance: income, expense, fixed asset and tax ledgers one by one, other groups in total, so no debtor or creditor is named.
-- Not yet run against a real Tally: the requests follow a published open source loader, and were tested on a pretend Tally.
+- Run against a real TallyPrime on 1 Jan 2027 (366 ledgers, 12 months, every entry balancing, every ledger tying). Tally gives its own Profit & Loss A/c a nil closing balance even when
+  entries were posted to it; paper B8 shows what its entries make it (`booksForPaper`), so the total closes at nil.
 
 Check: `node helper/test/tally.test.mjs`, database test `test_94g_annual_books.sql`.
 

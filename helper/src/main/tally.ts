@@ -87,7 +87,7 @@ export function buildRequest(kind: Kind, o: { company?: string; from?: string; t
   if (named) x += `<SVCURRENTCOMPANY>${esc(o.company!)}</SVCURRENTCOMPANY>`;
   x += '</STATICVARIABLES><TDL><TDLMESSAGE><REPORT NAME="GstkRead"><FORMS>GstkForm</FORMS></REPORT>';
   x += `<FORM NAME="GstkForm"><PARTS>GstkPart0</PARTS></FORM>`;
-  // On the record's own line: a part of its own, and $Guid:Company:##SVCurrentCompany, got no answer from a real Tally.
+  // On the record's own line: a real Tally (1 Jan 2027) leaves a part of its own out of the answer without a word.
   if (named) x += '<FIELD NAME="GstkWho"><SET>##SVCurrentCompany</SET><XMLTAG>W1</XMLTAG></FIELD>';
   s.parts.forEach((p, i) => {
     const line = `GstkLine${i}`;
