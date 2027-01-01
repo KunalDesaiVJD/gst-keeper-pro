@@ -495,12 +495,12 @@ function setupUpdater() {
     // Auto-install: restart silently when no portal windows are open.
     const tryAutoInstall = () => {
       const visible = BrowserWindow.getAllWindows().filter((w) => w.isVisible() && !w.isDestroyed());
-      if (visible.length === 0) {
+      if (visible.length === 0 && !bridge?.tally.reading) {
         log.info(`auto-installing Helper update ${info.version} (no portal windows open)`);
         quitting = true;
         autoUpdater.quitAndInstall(true, true);
       } else {
-        log.info(`update ${info.version} waiting: ${visible.length} portal window(s) open`);
+        log.info(`update ${info.version} waiting: ${visible.length} portal window(s) open${bridge?.tally.reading ? ', Tally being read' : ''}`);
         setTimeout(tryAutoInstall, 30_000);
       }
     };

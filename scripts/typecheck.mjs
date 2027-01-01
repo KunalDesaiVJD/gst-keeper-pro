@@ -42,6 +42,9 @@ if (annualAi.status !== 0) { console.error('typecheck: FAILED — a GSTR-9 / 9C 
 const help = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-help.mjs')], { cwd: ROOT, encoding: 'utf8' });
 if (help.status !== 0) { process.stdout.write(help.stdout ?? ''); process.stderr.write(help.stderr ?? ''); console.error('typecheck: FAILED — 14 Help lists or corrects something it should not (docs/GSTR9_9C_WORKINGS.md §58).'); process.exit(1); }
 
+const tally = spawnSync(process.execPath, [path.join(ROOT, 'helper', 'test', 'tally.test.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (tally.status !== 0) { process.stdout.write(tally.stdout ?? ''); process.stderr.write(tally.stderr ?? ''); console.error('typecheck: FAILED — reading Tally (docs/GSTR9_9C_WORKINGS.md §82).'); process.exit(1); }
+
 const hidden = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-hidden-columns.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(hidden.stdout ?? '');
 process.stderr.write(hidden.stderr ?? '');

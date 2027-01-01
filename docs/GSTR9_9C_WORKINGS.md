@@ -2987,3 +2987,26 @@ Positions:
 - Unpaid interest is a payable like any other: it holds the GSTR-9C JSON until paid, left out or amended.
 
 Check: `node scripts/verify-gstr9-auto-interest.mjs`, database test `test_94f_interest_overrides.sql`.
+
+## 82. The client's books read from Tally (Kunal, 1 Jan 2027; phase 1 of preparing 9/9C from Tally and papers)
+
+Portal data › **Books (Tally)** reads a client's ledgers, entries and narrations for the year from Tally on the same PC. Phase 1 reads and checks only: **no figure of a
+working comes from it**.
+
+- **Route.** The GST Keeper Helper (`helper/src/main/tally.ts`, `tallyDesk.ts`) asks Tally at `127.0.0.1:9000` (then 9001, 9002, 9999); the page (`src/lib/gstr9/books/tallyClient.ts`)
+  saves each batch under the person's own sign-in and answers "saved" before the next. Tally needs "TallyPrime acts as: Both". Never on a phone (`gst_require_not_phone`).
+- **Read only.** The same port accepts entries, so the Helper holds a fixed list of export requests, a page can never pass Tally XML, and `assertReadOnly` refuses anything that is not
+  an export. Never add an Import or Execute request.
+- **The right client.** `tally_company_match` takes only a company holding the client's GSTIN; where Tally holds none, the PAN with a written reason. What may be read comes from
+  the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, and every answer of Tally must carry that company's GUID.
+- **Whole or not at all.** `annual_books_read_finish` decides: every month in, every entry balancing, and each ledger's opening plus its entries equal to Tally's closing (5 paise).
+  Stock-in-Hand and Profit & Loss A/c are left out, as Tally works them out itself. Otherwise the read is "Does not tie" and says which ledger or entry. Only a read that ties may
+  feed a draft.
+- Cancelled, optional, order, goods-note and memorandum entries change no ledger: left out and counted. A difference in opening balances is the client's own, a note only.
+- **Several GSTINs in one company**: the tie is of the whole company; only the client's GSTIN's entries are kept. A sales, purchase, note or journal entry naming none stops it.
+- A month Tally cannot answer in time is asked in halves, down to a day. A stopped read goes on within a day from the months it holds. The last two finished reads are kept.
+- Duties `match_tally_company` and `read_tally_books` (Firm Admin and GST Manager on day one); client allotment applies. Tables in `20270102100000_annual_books_tally.sql`.
+- Paper B8 prints the read, its checks and the trial balance: income, expense, fixed asset and tax ledgers one by one, other groups in total, so no debtor or creditor is named.
+- Not yet run against a real Tally: the requests follow a published open source loader, and were tested on a pretend Tally.
+
+Check: `node helper/test/tally.test.mjs`, database test `test_94g_annual_books.sql`.

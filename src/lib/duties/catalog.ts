@@ -242,6 +242,9 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   // Annual return: seeded by 20270101120000_annual_return_interest_overrides.sql
   ['exclude_annual_interest', 'annual', 'sensitive', 'Leave out an interest line', 'module_annual_return', FA_GM, 'Leave an interest u/s 50 line out of Payables of a GSTR-9 / 9C working for good, with a reason, or bring it back; it stays out through every recalculation and pull'],
   ['amend_annual_interest', 'annual', 'sensitive', 'Amend an interest amount', 'module_annual_return', FA_GM, 'Type the amount of an interest u/s 50 line of Payables of a GSTR-9 / 9C working over the one worked out, with a reason, or take it off; it stands through every recalculation and pull'],
+  // Annual return: seeded by 20270102100000_annual_books_tally.sql
+  ['match_tally_company', 'annual', 'sensitive', 'Match a Tally company to a client', 'module_annual_return', FA_GM, 'Confirm which company open in Tally is which client, so its books can be read for GSTR-9 / 9C, or take the match off'],
+  ['read_tally_books', 'annual', 'sensitive', 'Read Tally and prepare 9/9C', 'module_annual_return', FA_GM, "Read a matched client's ledgers, entries and narrations from Tally on this PC into its GSTR-9 / 9C working"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

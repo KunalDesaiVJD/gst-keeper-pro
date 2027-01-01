@@ -22,6 +22,7 @@ import log from 'electron-log/main';
 import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ExtHost } from './extHost';
+import { TallyDesk } from './tallyDesk';
 
 export const BRIDGE_PORTS = [47815, 47816, 47817, 47818, 47819];
 export const RELAY_PARTITION = 'gstk-relay';
@@ -66,10 +67,12 @@ export class LocalBridge {
   private conns = new Set<Conn>();
   port: number | null = null;
   error: string | null = null;
+  /** Tally on this PC, read only (tallyDesk.ts). */
+  readonly tally: TallyDesk;
   /** GST Keeper tabs connected now. */
   get connected() { return this.conns.size; }
 
-  constructor(private ext: ExtHost, private onChange?: () => void) {}
+  constructor(private ext: ExtHost, private onChange?: () => void) { this.tally = new TallyDesk(ext); }
 
   /**
    * GST Keeper's own addresses (the extension's config.js APP_ORIGINS), GST Keeper run
@@ -189,7 +192,7 @@ export class LocalBridge {
       win.on('closed', () => { if (ws.readyState === WebSocket.OPEN) ws.close(1011, 'relay closed'); });
     }
     try {
-      ws.send(JSON.stringify({ __gstkHelperHello: { helperVersion: app.getVersion(), extVersion: this.ext.version, relay: !!url } }));
+      ws.send(JSON.stringify({ __gstkHelperHello: { helperVersion: app.getVersion(), extVersion: this.ext.version, relay: !!url, tally: 1 } }));
     } catch { /* closed already */ }
     ws.on('message', (raw) => {
       let data: any;
@@ -199,11 +202,13 @@ export class LocalBridge {
       if (!key || key === '__gstkHelperIn') return;
       // Controls for the Helper itself, never relayed to the extension.
       if (key === '__gstkHelperUpdateNow') { this.onUpdateNow?.(); return; }
+      if (this.tally.handle(ws, key, data, (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); })) return;
       if (!c.ready) { if (c.queue.length < 200) c.queue.push(data); return; }
       this.toRelay(c, data);
     });
     ws.on('close', () => {
       this.conns.delete(c);
+      this.tally.left(ws);
       const t = c.relayId != null ? this.ext.tabs.get(c.relayId) : null;
       if (t && !t.win.isDestroyed()) t.win.destroy();
       log.info(`local bridge: GST Keeper tab left (${this.conns.size} open)`);

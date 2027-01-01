@@ -122,6 +122,8 @@ const st = X.ST.stepStatuses(d, w, null);
 const extras = {
   steps: X.ST.STEP_META.map((s) => ({ key: s.key, label: st[s.key].label, tone: st[s.key].tone, detail: st[s.key].detail ?? '' })),
   bridge: X.B.buildPortalBridge({ financialYear: '2025-26', calc: d.portal.gstr9, calcAt: AT, g1: [], g1a: [], g1Next: [], months: d.portal.months }),
+  books: { read: { id: 'r', companyName: 'Sample Traders Tally', gstin: '24AAAAA0000A1Z5', status: 'untied', monthsDone: [], entries: 12, checks: { untied: 1, untied_list: [{ name: 'Tally ledger off', diff: 5.55 }], ledgers: 3 }, note: null, by: 'Preparer A', startedAt: AT, finishedAt: AT },
+    ledgers: [['Tally sales ledger', ['Revenue', 'Sales Accounts'], -7321.45], ['Debtor one', ['Current Assets', 'Sundry Debtors'], 7000.4], ['Debtor two', ['Current Assets', 'Sundry Debtors'], 321.05]].map(([name, path, closing]) => ({ name, path, opening: 0, closing, diff: 0, debits: [Math.max(closing, 0), ...Array(11).fill(0)], credits: [Math.max(-closing, 0), ...Array(11).fill(0)], gstin: null, dutyHead: null })) },
   carried: [{ lineKey: 'k', lineLabel: 'Last year line', remark: 'Last year remark', kind: 't10', amount: { t: 11.11, i: 0, c: 1, s: 1, x: 0 }, effect: 'Carried effect words', family: 'outward' }],
   rcmCarried: [], onRecord: [{ period: '04/2025', status: 'Filed', arn: 'AA2404250000001', filedDate: '2025-05-20', updatedAt: AT }], builderChain: [{ fy: '2024-25', doc: { ...c9.builderAdv }, closed: true, closedHow: 'closed', closedBy: 'Reviewer C', closedAt: AT, closeReason: 'Chain words' }],
   t15: { figures: Object.fromEntries(['refundClaimed', 'refundSanctioned', 'refundRejected', 'refundPending', 'demandTotal', 'demandPaid', 'demandPending'].map((k) => [k, { i: 1, c: 1, s: 1, x: 0, interest: 0, penalty: 0, lateFee: 0, others: 0 }])), refunds: [], demands: [], warnings: ['T15 warning words'] },
@@ -195,7 +197,7 @@ const form9c = cellsOf(papers.find((p) => p.ref === 'D2')).text;
 is('2 no ready wording is printed on GSTR-9C', w.diffs.filter((x) => d.justifications.lines[x.key].ready && form9c.includes(d.justifications.lines[x.key].text)).map((x) => x.key), []);
 
 // 3. What the screens show from outside the working.
-is('3 bridge, Help, carried effects, filing and Table 15 are printed', ['Carried effect words', 'Aside words', 'Assistant summary words', 'Chain words', 'T15 warning words', 'AA2404250000001', '=500+617.13'].filter((t) => !all.text.includes(t)), []);
+is('3 bridge, Help, carried effects, filing and Table 15 are printed', ['Carried effect words', 'Aside words', 'Assistant summary words', 'Chain words', 'T15 warning words', 'AA2404250000001', '=500+617.13', 'Sample Traders Tally', 'Tally sales ledger', 'Tally ledger off', 'Sundry Debtors (all ledgers)'].filter((t) => !all.text.includes(t)), []);
 is('3 the assistant’s summary is marked as AI', /AI WORDING, NOT A PERSON/.test(cellsOf(papers.find((p) => p.ref === 'A5')).text), true);
 is('3 a portal figure typed over shows both', all.nums.has('4321.09'), true);
 const bare = seen(build({ extras: undefined })).text;
