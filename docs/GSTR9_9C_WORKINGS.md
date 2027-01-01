@@ -3210,3 +3210,34 @@ out of a return and reverse charge get no relief.
 - **9/9C Data Pull Status**: every item and period of the one pull (§88), its last pull, the pulls made, and the typed figures kept.
 
 Neither new report has its own Pull: Pull everything for 9/9C is the one way. Check: `node scripts/verify-annual-ledgers.mjs`.
+
+
+## 90. Figures brought from last year, and their freeze (Kunal, 1 Jan 2027)
+
+What last year's GSTR-9 / 9C settles goes into this year's working by itself and is frozen. Portal data › **Last year** lists every figure; rules in `src/lib/gstr9/lastYear.ts` (`lastYearView`), reads in
+`lastYearLoad.ts`.
+
+| This year | Last year's return |
+|---|---|
+| GSTR-9C 5B, opening unbilled revenue | 9C 5H |
+| GSTR-9C 5I, opening unadjusted advances | 9C 5C |
+| Annexure-4 clauses 8, 10, 11, 12, 13 | GSTR-9 8C, 10, 11, 12, 13 |
+| Last Year Effect (6A1, so 9C 12B) | GSTR-9 Table 13 |
+| Notice format, Table 14 row | GSTR-9 Table 14, paid |
+| Builder's opening advance and unbilled revenue | 9C 5C, 5H: only the first year of the chain |
+
+- **Source**: the return **filed on the portal**. Our own working of last year stands in only when it is locked, and is marked so; the filed figure replaces it once pulled. Where the filed 9C and our locked
+  working differ by more than ₹1, nothing is filled: both are shown.
+- **The filed 9C has no figures on the portal**, only its PDF. `filed9cPdf.ts` reads the PDF's text in the browser, without AI, and a figure of Table 5 or 12 is used only when the table adds up to the
+  form's own total. Another client's or year's PDF, and a draft, are refused.
+- **States**: filled and frozen; typed here differs (kept, both shown); to be decided; nil last year; not available, with the reason (not pulled, not filed, exempt). A blank cell, or one within ₹1, is filled.
+- **6A1 is filled only if** this FY's GSTR-3Bs of April to November claimed that much (s.16(4)). Otherwise it is asked, and a month not pulled is said. ITC re-claimed under Rule 37 / 37A belongs in 6H and is
+  only mentioned. A no-ITC builder gets none.
+- **5C and 5H nil with an amount in 5O** is asked: the adjustments were probably clubbed there.
+- **Only these figures are frozen**, never the tab. The trigger `annual_return_docs_last_year_freeze` refuses any other value; `annual_return_last_year` is written only by `annual_last_year_fill` and
+  `annual_last_year_change` (`20270104100000`). Typing over one needs the duty **Edit figures brought from last year** (`edit_annual_last_year_figures`, ticked for the Firm Admin) and a reason, and is logged.
+  Nothing is filled into a working that is marked prepared, verified or locked.
+- **Pointers, never filled**: last year's Tables 10 / 11 against Previous FY supplies, 12C against this year's 12B, 5E credit notes, Tables 11 / 16 with no DRC-03 found, and turnover above ₹5 crore (HSN digits).
+- **Papers**: B11 Brought from last year, B12 Portal data pulled. **Report**: GSTR-9C as Filed (Tables 5 to 16 and the reasons, from the PDF; it says so where a total is not proved).
+
+Checks: `node scripts/verify-annual-last-year.mjs`, database test `test_94k_annual_last_year.sql`. The reader was checked on two real filed PDFs; the rest are protected by the total check and the ₹1 comparison.

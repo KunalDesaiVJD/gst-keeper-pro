@@ -245,6 +245,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   // Annual return: seeded by 20270102100000_annual_books_tally.sql
   ['match_tally_company', 'annual', 'sensitive', 'Match a Tally company to a client', 'module_annual_return', FA_GM, 'Confirm which company open in Tally is which client, so its books can be read for GSTR-9 / 9C, or take the match off'],
   ['read_tally_books', 'annual', 'sensitive', 'Read Tally and prepare 9/9C', 'module_annual_return', FA_GM, "Read a matched client's ledgers, entries and narrations from Tally on this PC into its GSTR-9 / 9C working"],
+  // Annual return: seeded by 20270104100000_annual_last_year.sql
+  ['edit_annual_last_year_figures', 'annual', 'critical', 'Edit figures brought from last year', 'module_annual_return', FA, "Change a figure of a GSTR-9 / 9C working that was filled from last year's return (opening advances and unbilled revenue, last year's ITC, Annexure-4, Table 14), with a reason, or put last year's figure back"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

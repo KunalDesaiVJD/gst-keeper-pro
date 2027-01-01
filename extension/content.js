@@ -6433,7 +6433,8 @@
           return { state: 'error: ' + String(code || msg || 'status ' + j.status).slice(0, 120) };
         } catch (e) { return { state: 'error: ' + ((e && e.message) || 'network error') }; }
       };
-      const plan = [['table4', ['TABLE4']], ['table5', ['TABLE5']], ['table9', ['TABLE9']], ['table10', ['TABLE10', 'TABLE10TO13', 'TABLE10_13']], ['table14', ['TABLE14']]];
+      // 0.21.18: Table 8 too (8C of last year's return is this year's Annexure-4 clause 8).
+      const plan = [['table4', ['TABLE4']], ['table5', ['TABLE5']], ['table8', ['TABLE8']], ['table9', ['TABLE9']], ['table10', ['TABLE10', 'TABLE10TO13', 'TABLE10_13']], ['table14', ['TABLE14']]];
       for (const [key, names] of plan) {
         let last = null;
         for (const sec of names) {

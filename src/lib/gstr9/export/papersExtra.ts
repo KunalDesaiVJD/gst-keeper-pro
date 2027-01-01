@@ -1,12 +1,14 @@
 // What the Annual Return workspace shows beyond the MASTER_PMS sheets (Kunal, 31 Dec 2026: "the export should cover the
 // entire workings and nothing to be left"). papers.ts keeps each sheet's own layout, row ids and links; this file adds
 // what a step's sub-tabs, notes and statuses say under it (supplement, called by paper()), and the papers for screens
-// that have no sheet of their own: A4, A5, B7, B8, B9, B10, C1A, D1A, D2B and F2.
+// that have no sheet of their own: A4, A5, B7, B8, B9, B10, B11, B12, C1A, D1A, D2B and F2.
 // Rules: a figure is read from the working (docs / Workings) or from PaperExtras, never worked again here; nothing calls
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
 
 import { PAPER_STATUS_WORDS, PAPER_TYPES, paperCaution, paperGaps, papersLine } from '../papers/papers';
+import { grouped, RESULT_WORDS, type PullCell } from '../annualPull';
+import { SOURCE_WORDS, standing, STATE_WORDS, valueWords } from '../lastYear';
 import { booksForPaper, booksPoints, STATUS_WORDS } from '../books/books';
 import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote } from '../table8Lapsed';
 import { relevantFindings } from '../bridgeRelevance';
@@ -600,7 +602,7 @@ function carpetDetail(s: Spec, p: PaperBuilder, c: Ctx): void {
 
 // ─── Papers of their own ────────────────────────────────────────────────────────────────────────────
 
-export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; B9(): WorkingPaper; B10(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
+export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; B9(): WorkingPaper; B10(): WorkingPaper; B11(): WorkingPaper; B12(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
 
 const G1A_ROWS: Array<[string, string]> = [
   ['b2c', '4A  B2C supplies'], ['b2b', '4B  B2B supplies'], ['exp', '4C  Exports on payment of tax'], ['sez', '4D  SEZ on payment of tax'], ['deemed', '4E  Deemed exports'],
@@ -796,6 +798,55 @@ export function extraPapers(c: Ctx): ExtraPaper {
       return paper(c, s, p);
     },
 
+    B11() {
+      const p = new PaperBuilder();
+      const s: Spec = {
+        ref: 'B11', title: 'BROUGHT FROM LAST YEAR — What last year’s GSTR-9 and GSTR-9C settle in this working', sheet: 'B11 BROUGHT FROM LAST YEAR', phase: 'collect', master: '—',
+        source: 'Source: last year’s GSTR-9 and GSTR-9C as filed on the portal, else the firm’s locked working of that year', widths: [44, 32, 34, 34, 22, 60], freezeCols: 1,
+      };
+      const L = x.lastYear;
+      p.h1('BROUGHT FROM LAST YEAR');
+      if (!L) { p.note('What last year’s return brought in was not read for this file.'); return paper(c, s, p); }
+      facts(s, p, `Last year’s returns, FY ${L.lastFy}`, [['GSTR-9', L.g9], no9c ? null : ['GSTR-9C', L.c9]]);
+      const rows = L.items.filter((i) => i.state !== 'off');
+      p.h2('Figures, frozen once filled');
+      const g = new Grid(s, p, [['THIS YEAR', 44], ['LAST YEAR', 32], ['LAST YEAR’S FIGURE', 34], ['IN THIS WORKING', 34], ['STATUS', 22], ['NOTE', 60]]);
+      rows.forEach((i) => g.data(
+        i.place.label, `${i.place.from}${i.source ? `, ${SOURCE_WORDS[i.source].toLowerCase()}${i.arn ? `, ARN ${i.arn}` : ''}` : ''}`, valueWords(i.last ?? i.row?.value ?? null), valueWords(i.here),
+        { v: STATE_WORDS[i.state], fill: i.state === 'filled' ? 'good' : i.state === 'ask' || i.state === 'differs' ? 'bad' : undefined },
+        i.row ? `${i.why}${i.row.changed ? ` Last year’s figure ${valueWords(i.row.value)}, used here ${valueWords(standing(i.row))}, changed on ${fmtDate(i.row.changed.at)}.` : ` Filled by ${i.row.filledBy ?? 'Staff'}, ${fmtDate(i.row.filledAt)}.`}` : i.why,
+      ));
+      points(s, p, 'To look at, nothing is filled', L.pointers.map((t) => t.text));
+      return paper(c, s, p);
+    },
+    B12() {
+      const p = new PaperBuilder();
+      const s: Spec = {
+        ref: 'B12', title: 'PORTAL DATA PULLED — Every item and period held for this working', sheet: 'B12 PORTAL DATA PULLED', phase: 'collect', master: '—',
+        source: 'Source: Portal data › Pull everything for 9/9C; the last pull of each item and period', widths: [44, 44, 34, 40, 40, 24], freezeCols: 1,
+      };
+      const U = x.pulled;
+      p.h1('PORTAL DATA PULLED');
+      if (!U) { p.note('What is held from the portal was not read for this file.'); return paper(c, s, p); }
+      const word = (k: PullCell): string => (k.na ? 'Not applicable' : k.held?.result === 'saved' ? (k.need ? 'Saved, to be pulled again' : 'Saved') : RESULT_WORDS[k.held?.result ?? 'not_asked']);
+      const note = (k: PullCell): string => (k.na ? k.na : (k.held?.result === 'saved' ? k.need : k.held?.note) ?? '');
+      const g = new Grid(s, p, [['DATA', 44], ['USED FOR', 44], ['PERIODS', 34], ['STATUS', 40], ['NOTE', 40], ['LAST PULLED', 24]]);
+      U.lines.forEach((l) => grouped(l.cells, (k) => `${word(k)}|${note(k)}`).forEach((q) => {
+        const cells = l.cells.filter((k) => `${word(k)}|${note(k)}` === q.word);
+        const at = cells.map((k) => k.held?.pulledAt ?? null).filter((v): v is string => !!v).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+        const state = cells[0].na ? null : cells[0].held?.result;
+        g.data(l.label, l.use, q.periods || 'Whole list', { v: word(cells[0]), fill: state === 'saved' && !cells[0].need ? 'good' : state === 'failed' ? 'bad' : undefined }, note(cells[0]), at ? fmtDateTime(at) : '');
+      }));
+      if (U.last) {
+        facts(s, p, 'The last pull', [['Made by', `${U.last.by ?? 'Staff'}, ${fmtDateTime(U.last.at)}`], ['Figures put in the working', String(U.last.filled)], ['Typed figures kept', String(U.last.kept.length)]]);
+        if (U.last.kept.length) {
+          p.h2('Typed figures kept although the portal differs');
+          const k = new Grid(s, p, [['FIGURE', 88], ['IN THE WORKING', 34], ['ON THE PORTAL', 40]]);
+          U.last.kept.forEach((f) => k.data(f.label, f.held, f.portal));
+        }
+      }
+      return paper(c, s, p);
+    },
     C1A() {
       const p = new PaperBuilder();
       const s: Spec = {

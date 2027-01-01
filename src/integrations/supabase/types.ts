@@ -1739,6 +1739,57 @@ export type Database = {
         }
         Relationships: []
       }
+      annual_return_last_year: {
+        Row: {
+          arn: string | null
+          change_reason: string | null
+          changed_at: string | null
+          changed_by: string | null
+          changed_by_name: string | null
+          changed_value: Json | null
+          client_id: string
+          filled_at: string
+          filled_by: string | null
+          filled_by_name: string | null
+          financial_year: string
+          place: string
+          source: string
+          value: Json
+        }
+        Insert: {
+          arn?: string | null
+          change_reason?: string | null
+          changed_at?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          changed_value?: Json | null
+          client_id: string
+          filled_at?: string
+          filled_by?: string | null
+          filled_by_name?: string | null
+          financial_year: string
+          place: string
+          source: string
+          value: Json
+        }
+        Update: {
+          arn?: string | null
+          change_reason?: string | null
+          changed_at?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          changed_value?: Json | null
+          client_id?: string
+          filled_at?: string
+          filled_by?: string | null
+          filled_by_name?: string | null
+          financial_year?: string
+          place?: string
+          source?: string
+          value?: Json
+        }
+        Relationships: []
+      }
       annual_return_interest_overrides: {
         Row: {
           client_id: string
@@ -13805,6 +13856,24 @@ export type Database = {
           p_month: string
         }
         Returns: Json
+      }
+      annual_last_year_fill: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_rows: Json
+        }
+        Returns: number
+      }
+      annual_last_year_change: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_place: string
+          p_value: Json | null
+          p_reason: string
+        }
+        Returns: undefined
       }
       annual_return_interest_override_set: {
         Args: {

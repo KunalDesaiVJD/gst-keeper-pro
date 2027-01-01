@@ -11,6 +11,7 @@ import { gstr9PortalPresent, tin, totalTax } from '@/lib/gstr9/engine';
 import { loadPreviousYear } from '@/lib/gstr9/store';
 import { FY_MONTHS, type NoticeDoc, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
+import { LastYearChip, useFrozenRow } from '../lastyear/Frozen';
 import { Note, OpenDifferences, SectionCard } from '../ui';
 import {KpiStrip } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
@@ -48,6 +49,7 @@ const NoticeStep: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [params, setParams] = useSearchParams();
   const N = docs.notice;
+  const frozen = useFrozenRow();
   const o = workings.notice.outward;
   const inw = workings.notice.inward;
   const def = workings.notice.defaults;
@@ -90,8 +92,9 @@ const NoticeStep: React.FC = () => {
     { id: 'o8', no: '8', table: '9', kind: 'computed', value: o.r8, link: (h) => g9T9(h), label: 'Less: tax paid by adjustment of ITC' },
     { id: 'o9', no: '9', table: '14', kind: 'computed', value: o.r9, link: (h) => g9T14Paid(h), label: 'Less: differential tax paid on amendments' },
     {
-      id: 'o10', no: '10', table: `14 of FY ${pfy} GSTR-9`, kind: 'typed', value: o.r10, stored: N.prevYearT14,
+      id: 'o10', no: '10', table: `14 of FY ${pfy} GSTR-9`, kind: frozen('t14') ? 'computed' : 'typed', value: o.r10, stored: N.prevYearT14,
       label: 'Add: differential tax paid on amendments related to the previous year, paid in the current year',
+      hint: <LastYearChip k="t14" />,
       onChange: (v) => { if (v) setN('prevYearT14', v); },
     },
     {

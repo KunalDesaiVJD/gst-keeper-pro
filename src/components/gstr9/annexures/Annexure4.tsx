@@ -1,22 +1,17 @@
-import { itcStopLegacyFor } from '@/lib/gstr9/itcStop';
-import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
-import { carpetBooksLegacyFor } from '@/lib/gstr9/builderCarpet';
-import { noItcLegacyFor } from '@/lib/gstr9/noItcBuilder';
-import { reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
 import React, { useState } from 'react';
 import { History, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { computeWorkings, taxOf, tin } from '@/lib/gstr9/engine';
+import { taxOf, tin } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
-import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
-import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
-import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
+import { previousWorkings } from '@/lib/gstr9/lastYearLoad';
+import type { LastYearKey } from '@/lib/gstr9/lastYear';
 import type { AnnexuresDoc } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { CarriedEffectsCard } from '../remarks/CarriedEffectsCard';
 import { MatrixTable, SectionCard, useDiffLine } from '../ui';
+import { LastYearChip, useFrozenRow } from '../lastyear/Frozen';
 import { FixedTaxGrid, type FixedTaxRow } from './FixedTaxGrid';
 import { explicitTaxIn, hasAmount, previousFY } from './taxRows';
 import { ann4Clause, dutiesLye, itc6A1 } from '../figure/targetsFinish';
@@ -28,6 +23,7 @@ const Annexure4: React.FC = () => {
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const a4 = docs.annexures.a4;
+  const frozen = useFrozenRow();
   const pfy = previousFY(financialYear);
   // Informational difference line (previous FY Table 13 − this FY 6A1); the engine adds it only when either side is non-zero.
   const c13Line = useDiffLine('ann4.c13');
@@ -44,8 +40,9 @@ const Annexure4: React.FC = () => {
     id: c.key,
     no: c.no,
     label: c.label,
-    hint: c.hint,
-    kind: 'typed',
+    hint: <>{c.hint} <LastYearChip k={`a4.${c.key}` as LastYearKey} /></>,
+    // Brought from last year's filed return: frozen (docs §90).
+    kind: frozen(`a4.${c.key}` as LastYearKey) ? 'computed' : 'typed',
     stored: a4[c.key],
     value: tin(a4[c.key]),
     onChange: (v) => { if (v) update('annexures', (d) => ({ ...d, a4: { ...d.a4, [c.key]: v } })); },
@@ -60,7 +57,7 @@ const Annexure4: React.FC = () => {
         return;
       }
       const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod), rowsLegacy: true, rowSrc: null }).g9;
+      const g = previousWorkings(prev.docs, prevPeriod, workings.ctx, pfy).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),
@@ -92,7 +89,7 @@ const Annexure4: React.FC = () => {
       description={`Clauses 8 (8C), 10, 11, 12 and 13 of the FY ${pfy} GSTR-9, as filed.`}
       excelRef="ANNEXURE B48:G55"
       actions={
-        !readOnly && (
+        !readOnly && !clauses.some((c) => frozen(`a4.${c.key}` as LastYearKey)) && (
           <Button size="sm" variant="outline" onClick={fill} disabled={busy}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
             Fill from FY {pfy} working

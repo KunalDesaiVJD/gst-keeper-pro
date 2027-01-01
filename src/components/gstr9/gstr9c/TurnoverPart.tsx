@@ -5,6 +5,8 @@ import { GSTR9C_T5_KEYS, GSTR9C_T5_SUB, Gstr9cT5Key } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
+import { frozenTitle } from '@/lib/gstr9/lastYear';
+import { useFrozenRow } from '../lastyear/Frozen';
 import { ReasonsBox } from './bits';
 import { FormGrid } from './FormGrid';
 import { amount, C9_GRID_MAX_H, FormLine, g9Line, n0, useGoToStep } from './formLines';
@@ -65,6 +67,7 @@ export const Table5Card: React.FC = () => {
   const { docs, workings, client } = useWorkspace();
   const go = useGoToStep();
   const C = docs.gstr9c;
+  const frozen = useFrozenRow();
   const W = workings.gstr9c;
   const BA = W.builderAdv;
   const isBuilder = client.regular_sub_type === 'Builder';
@@ -106,6 +109,18 @@ export const Table5Card: React.FC = () => {
           link: builderAdvance(k),
           source: 'Advances',
           sourceTitle: 'From the Builder advance roll-forward (Sales › Advances)',
+        });
+      } else if ((k === 'B' || k === 'I') && frozen(`5${k}`)) {
+        lines.push({
+          id: k,
+          code: `5${k}`,
+          label: T5_LABEL[k],
+          hint: signOf(k),
+          mode: 'computed',
+          heads: ['t'],
+          shown: { t: n0(C.t5[k]) },
+          source: 'Last year, frozen',
+          sourceTitle: frozenTitle(frozen(`5${k}`)!),
         });
       } else lines.push({
         id: k,
@@ -179,7 +194,7 @@ export const Table5Card: React.FC = () => {
       },
     );
     return lines;
-  }, [C.t5A, C.t5, C.filedG9, C.t5OCg, def.t5A, def.t5OCg, W.t5.P, W.t5.R, W.g9Tie, BA, auditMissing]);
+  }, [C.t5A, C.t5, C.filedG9, C.t5OCg, def.t5A, def.t5OCg, W.t5.P, W.t5.R, W.g9Tie, BA, auditMissing, frozen]);
 
   return (
     <SectionCard
