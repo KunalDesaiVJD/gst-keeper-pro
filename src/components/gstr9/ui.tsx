@@ -24,8 +24,8 @@ import { saysWhy } from '@/lib/gstr9/itcStop';
 import { headsNotAsked } from '@/lib/gstr9/yearTotal';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
-import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
-import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
+import { isItcShown } from '@/lib/gstr9/itcClaims';
 import { RemarkGuideNote } from './remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
@@ -572,7 +572,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || !!d.explained.mayWrite || d.requiresReason || !!text);
   const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts, workings.tolerance);
   /** Why Save is off, in words beside it. */
-  const saveWhy = (!draft.trim() ? null : remarkStop(d.key, draft, financialYear) ? 'This remark is not accepted on GSTR-9C.' : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
+  const saveWhy = pickProblem(d, disp, split, workings.tolerance) ?? wordsWhy(d, draft, disp, split, workings) ?? (!draft.trim() ? 'Write the remark.' : null);
   /** The remark of the same money elsewhere answers here: nothing to write, unless this line is to say something else. */
   const served = !!(d.shared?.closes || d.shared?.waits) && !text && !ownWords;
   /** What the box starts with: this line's own words, else those of the same money elsewhere that this line still asks to be picked. */
@@ -688,7 +688,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         )}
         {d.shared && (!text || d.shared.closes) && <SharedRemarkCard line={d} onLeave={() => setOpen(false)} />}
         {served && !readOnly && (d.requiresReason || !d.bvp || !d.bvp.covered) && (
-          <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOwnWords(true)}>Write a different remark here</button>
+          <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOwnWords(true)}>{isItcShown(d.key) ? 'Word it differently' : 'Write a different remark here'}</button>
         )}
         {d.bvp && !(served && !d.bvp.covered) && (
           <div className="space-y-1.5">
@@ -801,7 +801,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : frozen ? 'Verified: the verifier withdraws the verification, or the reviewer returns it for changes, before a reason changes' : reviewBlock ?? 'Read only') : undefined}
           aria-label="Justification"
         />
-        <RemarkVerdictLine line={d} remark={draft} saved={draft.trim() === text} onTakeOut={readOnly ? undefined : setDraft} />
+        <RemarkVerdictLine line={d} remark={draft} saved={draft.trim() === text} onTakeOut={readOnly ? undefined : setDraft} pick={d.bvp ? { disposition: disp ?? undefined, split: split ?? undefined } : undefined} onFix={readOnly ? undefined : setSplit} />
         {!readOnly && <InsteadCard line={d} onUse={() => { justify(d.key, '', d.diff); setOpen(false); }} />}
         {!readOnly && !draft.trim() && (
           <SameAmountOffers line={d} draft={draft} onUse={(o) => {

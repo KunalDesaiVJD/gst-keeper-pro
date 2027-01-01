@@ -132,6 +132,16 @@ if (remarkViewCheck.status !== 0) {
 }
 console.log('verify-gstr9-remark-view: OK');
 
+// an ITC remark says what its reason holds, at ITC reco and on GSTR-9C 12F / 14T (docs/GSTR9_9C_WORKINGS.md §87)
+const itcWordsCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-itc-words.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (itcWordsCheck.status !== 0) {
+  process.stdout.write(itcWordsCheck.stdout ?? '');
+  process.stderr.write(itcWordsCheck.stderr ?? '');
+  console.error('typecheck: FAILED — an ITC remark may say one thing and its reason another (src/lib/gstr9/itcClaims.ts, docs §87).');
+  process.exit(1);
+}
+console.log('verify-gstr9-itc-words: OK');
+
 const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(phoneCov.stdout ?? '');
 process.stderr.write(phoneCov.stderr ?? '');

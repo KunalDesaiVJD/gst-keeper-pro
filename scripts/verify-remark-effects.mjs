@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Checks the rules' reading of remarks and Apply / Undo (src/lib/gstr9/remarkEffects.ts, §10 of
-// docs/GSTR9_9C_WORKINGS.md). Run: node --experimental-strip-types scripts/verify-remark-effects.mjs
+// docs/GSTR9_9C_WORKINGS.md). Run: node scripts/verify-remark-effects.mjs
 import assert from 'node:assert/strict';
-const m = await import('../src/lib/gstr9/remarkEffects.ts');
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+const built = buildSync({ entryPoints: [fileURLToPath(new URL('../src/lib/gstr9/remarkEffects.ts', import.meta.url))], bundle: true, format: 'esm', platform: 'node', write: false });
+const m = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
 
 const line = (key, diff, o = {}) => ({ key, label: key, step: 'duties', diff: { t: 0, i: 0, c: 0, s: 0, x: 0, ...diff }, hasTax: true, hasTaxable: false, ...o });
 const fy = '2025-26';
@@ -53,6 +56,29 @@ assert.equal(carried[0].lineLabel, 'Input tax Mar');
 assert.equal(m.carriedFor('dti.04', carried).length, 1);
 assert.equal(m.carriedFor('dto.04', carried).length, 0);
 assert.match(m.carriedReason(carried, '2025-26'), /6A1/);
+// A reason picked on Table 13 carries without a box being pressed (docs §87), once, and not beside an applied one.
+{
+  const v = { t: 0, i: 0, c: -700, s: -700, x: 0 };
+  const l = (key) => ({ key, label: key, diff: v, bvp: { residual: v }, open: false, stale: false, requiresReason: true });
+  const doc = { lines: { 'itc.books': { text: 'claimed', disposition: 't13' }, 'dti.year': { text: 'claimed', disposition: 't13' } } };
+  const got = m.carriedEffects(doc, [l('dti.year'), l('itc.books')]);
+  assert.deepEqual(got.map((x) => [x.lineKey, x.kind, x.amount.c]), [['itc.books', 'next_fy_t13', 700]]);
+  doc.lines['itc.books'].effect = { ...eff('next_fy_t13', 'applied'), amount: { t: 0, i: 0, c: 700, s: 700, x: 0 } };
+  assert.equal(m.carriedEffects(doc, [l('dti.year'), l('itc.books')]).length, 1);
+}
+// The box shows only where a table lacks the amount, and never on GSTR-9C.
+{
+  const e = { ...eff('next_fy_t13', 'suggested'), amount: { t: 0, i: 0, c: 700, s: 700, x: 0 } };
+  const none = { t10: {}, t11: {}, t12: {}, t13: { i: 0, c: 0, s: 0, x: 0 } };
+  const has = { ...none, t13: { i: 0, c: 700, s: 700, x: 0 } };
+  const at = (key, disposition) => ({ key, bvp: {}, justification: { disposition } });
+  assert.equal(m.effectToDo(at('itc.books', 't13'), e, none, 10), true);
+  assert.equal(m.effectToDo(at('itc.books', 't13'), e, has, 10), false);
+  assert.equal(m.effectToDo(at('itc.books', 'lapsed'), e, none, 10), false);
+  assert.equal(m.effectToDo(at('gstr9c.14T'), e, none, 10), false);
+  assert.equal(m.effectToDo(at('gstr9c.14T'), { ...e, status: 'applied' }, none, 10), true);
+  assert.equal(m.effectToDo(at('itc.books', 'lapsed'), { ...e, kind: 'no_effect' }, none, 10), false);
+}
 console.log('verify-remark-effects: ok');
 
 // The same money applied once (18 Dec 2026 sweep): Hatish-style month line + year line both applied to Table 12.

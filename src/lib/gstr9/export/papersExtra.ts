@@ -936,7 +936,7 @@ export function extraPapers(c: Ctx): ExtraPaper {
       ]);
       const ask = w.diffs.filter((d) => d.key.startsWith('gstr9c.') && (d.remarkMissing || d.remarkDiffers || d.stopped || d.blanks || d.justification?.ready));
       if (ask.length) {
-        p.h2('Reasons still to be written by a person');
+        p.h2('Reasons still to be written or corrected by a person');
         const r = new Grid(s, p, [['LINE', 58], ['WHAT IS NEEDED', 114]]);
         ask.forEach((d) => r.data(d.label, [d.remarkMissing, d.remarkDiffers && `Two different remarks: ${d.remarkDiffers}`, d.stopped, d.blanks, d.justification?.ready && 'Ready wording of the app / AI assistant stands there: it is not printed as a remark'].filter(Boolean).join('. ')));
       }

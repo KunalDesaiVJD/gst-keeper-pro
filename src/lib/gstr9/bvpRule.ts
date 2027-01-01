@@ -496,6 +496,8 @@ export interface BvpCheckInput {
   reasonSide?: { t12Months?: { i: number; c: number; s: number; x: number } };
   /** A split's whole difference, while one of its parts is checked. */
   whole?: { i: number; c: number; s: number; x: number };
+  /** A split's parts that make the return lower than the books, added up per head. */
+  notClaimed?: { i: number; c: number; s: number; x: number };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
@@ -717,7 +719,8 @@ function problemOf(x: BvpCheckInput): string | null {
       const lost = HEADS.filter((h) => -x.diff[h] > tol);
       const twice = takenOffTwice(x, tol);
       if (twice) return twice;
-      const next = lost.find((h) => (x.t13?.[h] ?? 0) + -x.diff[h] - Math.abs((x.whole ?? x.diff)[h]) > tol);
+      // What was not claimed: the difference, and above it whatever a part of the other side (DRC-03, Table 12, 6A1) hides in it (docs §87).
+      const next = lost.find((h) => (x.t13?.[h] ?? 0) + -x.diff[h] - Math.max(Math.abs((x.whole ?? x.diff)[h]), x.notClaimed?.[h] ?? 0) > tol);
       if (next) return `Table 13 says ${HEAD_NAME[next]} ${f2(x.t13?.[next] ?? 0)} is claimed next FY, so it is not lapsed too. Answer Yes or No for Table 13 on ITC reco; only the rest is not claimed.`;
       return saysWhy(x.text) ? null : `This ITC is given up. ${SAY_WHY}`;
     }
@@ -810,6 +813,8 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
     if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
   }
   const parts = partDiffs({ split }, x.diff);
+  const below = (h: (typeof HEADS)[number]) => parts.reduce((a, q) => a + Math.max(0, -q.diff[h]), 0);
+  const notClaimed = { i: below('i'), c: below('c'), s: below('s'), x: below('x') };
   for (const [n, p] of parts.entries()) {
     // Rounding (30 Dec 2026, Softqube): paise put on a reason so the box adds up. Within the tolerance nothing is asked.
     if (partSize(x, split[n]) <= tol) continue;
@@ -822,7 +827,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
       yearCovered = { t: c.t, i: c.i, c: c.c, s: c.s, x: c.x };
       others.forEach((q) => { (['t', ...HEADS] as const).forEach((k) => { yearCovered![k] += q.diff[k]; }); });
     }
-    const problem = problemOf({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, whole: x.diff, yearCovered });
+    const problem = problemOf({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, whole: x.diff, notClaimed, yearCovered });
     if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
   }
   return null;

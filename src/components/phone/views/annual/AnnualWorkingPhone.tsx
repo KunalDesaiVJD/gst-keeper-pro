@@ -24,7 +24,8 @@ import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
-import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
+import { isItcShown } from '@/lib/gstr9/itcClaims';
 import { DiffWalk, MoreAbout, RemarkVerdictLine } from '@/components/gstr9/remarks/DifferencePanel';
 import { RemarkGuideNote } from '@/components/gstr9/remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
@@ -551,7 +552,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   /** The remark of the same money elsewhere answers here (sharedRemarks.ts). */
   const sharedHere = !!(d.shared?.closes || d.shared?.waits) && !d.justification?.text?.trim() && !ownWords;
   const canWrite = !readOnly && !desk && !sharedHere;
-  const saveWhy = (draft.trim() ? blanksWhy(draft) : null) ?? pickProblem(d, disp, split, w.tolerance) ?? (!draft.trim() ? 'Write the reason.' : null);
+  const saveWhy = pickProblem(d, disp, split, w.tolerance) ?? wordsWhy(d, draft, disp, split, w) ?? (!draft.trim() ? 'Write the reason.' : null);
   const served = d.bvp?.askedOn === 'dti.year' && !d.requiresReason;
   const elsewhere = !!d.bvp?.covered && !d.requiresReason && !d.bvp.box && (isYearTotalLine(d.key) || served);
   const save = () => {
@@ -585,7 +586,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         : null}
       {d.bvp?.notServed ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</div> : null}
       {d.shared && (!d.justification?.text?.trim() || d.shared.closes) ? <SharedRemarkCard line={d} phone /> : null}
-      {sharedHere && !readOnly && !desk && !elsewhere ? <button type="button" className="min-h-[44px] text-left text-[13px] font-semibold text-primary" onClick={() => setOwnWords(true)}>Write a different remark here</button> : null}
+      {sharedHere && !readOnly && !desk && !elsewhere ? <button type="button" className="min-h-[44px] text-left text-[13px] font-semibold text-primary" onClick={() => setOwnWords(true)}>{isItcShown(d.key) ? 'Word it differently' : 'Write a different remark here'}</button> : null}
       {desk && !(linked && sharedHere) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
       {d.bvp && !desk && !elsewhere && !sharedHere ? (
@@ -635,7 +636,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       ) : d.justification?.text ? (
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}
-      {(canWrite ? draft : d.justification?.text ?? '').trim() ? <RemarkVerdictLine line={d} remark={canWrite ? draft : d.justification?.text ?? ''} saved={!canWrite || draft.trim() === (d.justification?.text ?? '').trim()} phone /> : null}
+      {(canWrite ? draft : d.justification?.text ?? '').trim() ? <RemarkVerdictLine line={d} remark={canWrite ? draft : d.justification?.text ?? ''} saved={!canWrite || draft.trim() === (d.justification?.text ?? '').trim()} phone pick={canWrite && d.bvp ? { disposition: disp ?? undefined, split: split ?? undefined } : undefined} onFix={canWrite ? setSplit : undefined} /> : null}
       <MoreAbout phone>
         {d.key === 'dti.year' && lastYearItcNote(w.dti) ? <p>{lastYearItcNote(w.dti)}</p> : null}
         {d.explained ? <p className="whitespace-pre-line">{explainedWords(d)}</p> : null}

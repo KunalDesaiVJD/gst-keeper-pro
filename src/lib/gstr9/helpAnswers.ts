@@ -651,6 +651,9 @@ export function answersFor(x: AnswerInput, f: HelpFinding): HelpFix[] {
     if (d.key === 'itc.t13') return table13Down(x, d);
     const figures = f.level === 'check' ? addFigures(x, d) : [];
     if (figures.length) return figures;
+    // The remark names an amount the reason does not hold: the split it tells, and no answer that would drop it (docs §87).
+    const said = d.saysOther?.fix ? answer(x, d, { split: d.saysOther.fix }, d.bvp!.box ?? d.bvp!.residual, [], 'Split the reason as the remark says') : null;
+    if (said) return [said.fix];
     return d.bvp ? bvpAnswers(x, d) : fromPeople(x, d);
   })();
   // A correction that changes nothing is not one.

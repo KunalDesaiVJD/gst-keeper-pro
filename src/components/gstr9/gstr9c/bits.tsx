@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { twinLines } from '@/lib/gstr9/sharedRemarks';
+import { isItcShown } from '@/lib/gstr9/itcClaims';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
 import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
@@ -108,7 +109,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
       ) : shared ? (
         <div className="space-y-1.5">
           <SharedRemarkCard line={d!} />
-          {!readOnly && <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setWriting(true)}>Write a different remark here</button>}
+          {!readOnly && <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setWriting(true)}>{isItcShown(d!.key) ? 'Word it differently' : 'Write a different remark here'}</button>}
         </div>
       ) : autoOnly && !value.trim() ? null : (
         <Textarea

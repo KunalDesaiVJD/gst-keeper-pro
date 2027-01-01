@@ -5,6 +5,9 @@ import { itcAnswer, saysWhy, SAY_WHY } from '@/lib/gstr9/itcStop';
 import { hasDisposition, namesDrc03 } from '@/lib/gstr9/bvpRule';
 import { blanksWhy, hasBlanks } from '@/lib/gstr9/remarkBlanks';
 import type { Tax } from '@/lib/gstr9/types';
+import type { DiffLine } from '@/lib/gstr9/engine';
+import type { ReasonPick } from '@/lib/gstr9/itcClaims';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
 import { useWorkspace } from '../WorkspaceContext';
 import { taxToIn } from './helpers';
 
@@ -39,6 +42,9 @@ export interface ItcAnswerState {
   save: (yes: boolean, remark: string) => void;
   /** Keep those reversals out of 7H1, or put them back. */
   setInsideA: (on: boolean) => void;
+  /** What the answer writes on 7J vs books: the line and its reason, for the check of the words. */
+  line: DiffLine | undefined;
+  pickFor: (yes: boolean) => ReasonPick;
   /** Why this remark cannot be saved; null = it can. */
   remarkProblem: (yes: boolean, remark: string) => string | null;
 }
@@ -55,8 +61,22 @@ export function useItcAnswer(): ItcAnswerState {
   const t13 = w.g9.t13;
   const short = above(unclaimed);
 
+  const keepsReason = useCallback((yes: boolean) => !yes && !!books && !books.stale && books.requiresReason && !!books.justification?.text?.trim()
+    && (!books.open || !!books.saysOther) && (hasDisposition(books.justification, 'lapsed') || !!over), [books, over]);
+  const pickFor = useCallback((yes: boolean): ReasonPick => {
+    if (keepsReason(yes)) return { disposition: books!.justification!.disposition, split: books!.justification!.split };
+    const a = itcAnswer(yes, I.residual, w.g9.t12, w.g9.t13, tol);
+    return { disposition: a.split ? undefined : a.disposition ?? undefined, split: a.split ?? undefined };
+  }, [keepsReason, books, I.residual, w.g9.t12, w.g9.t13, tol]);
+
   const save = useCallback((yes: boolean, remark: string) => {
     if (!books) return;
+    // Only the words change on a No that stands: a reason split further than this card asks (ITC in excess on DRC-03, say) is kept.
+    if (keepsReason(yes)) {
+      justify('itc.books', remark, books.diff);
+      if (over) justify('itc.t13', remark, over.diff);
+      return;
+    }
     const a = itcAnswer(yes, I.residual, w.g9.t12, w.g9.t13, tol);
     const next = a.t13;
     if (next && HEADS.some((h) => next[h] !== w.g9.t13[h])) update('gstr9', (d) => ({ ...d, t13: taxToIn(next) }), { action: 'Table 13 answered Yes' });
@@ -69,7 +89,7 @@ export function useItcAnswer(): ItcAnswerState {
       }, { action: 'Table 13 answered Yes' });
     }
     if (over && !yes) justify('itc.t13', remark, over.diff);
-  }, [books, over, I.residual, w.g9.t12, w.g9.t13, tol, justify, update]);
+  }, [books, over, I.residual, w.g9.t12, w.g9.t13, tol, justify, update, keepsReason]);
 
   const setInsideA = useCallback((v: boolean) => {
     update('gstr9', (d) => ({ ...d, t7: { ...d.t7, revInside4A: v } }), { action: v ? 'Reversals already out of 4A taken out of 7H1' : 'Reversals put back in 7H1' });
@@ -99,12 +119,13 @@ export function useItcAnswer(): ItcAnswerState {
       problem: open ? (j?.text && short ? books?.bvp?.problem ?? null : null) : null,
       insideA: on && stillTwice(I.insideA, I.insideAOut, I.residual, tol) ? I.insideA : null,
       insideAOut: on && above(I.insideAOut) ? I.insideAOut : null,
-      save, setInsideA,
+      save, setInsideA, line: books, pickFor,
       remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : hasBlanks(remark) ? blanksWhy(remark) : !yes && !saysWhy(remark) ? SAY_WHY
-        : aboveBooks && !namesDrc03(remark) ? `The return claims ${aboveBooks} above the books: name its DRC-03 in the remark too.` : null),
+        : aboveBooks && !namesDrc03(remark) ? `The return claims ${aboveBooks} above the books: name its DRC-03 in the remark too.`
+        : books && short ? wordsWhy(books, remark, pickFor(yes).disposition ?? null, pickFor(yes).split ?? null, w) : null),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, short, books, over, unclaimed, t13, financialYear, I.insideA, I.insideAOut, I.residual, w.g9.t12, w.diffs, tol, save, setInsideA]);
+  }, [on, short, books, over, unclaimed, t13, financialYear, I.insideA, I.insideAOut, I.residual, w.g9.t12, w.diffs, tol, save, setInsideA, pickFor]);
 }
 
 /** Some of it is still in 7H1, on a head where 7J is below the books (else nothing is understated). */
