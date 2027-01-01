@@ -99,9 +99,9 @@ const adds = (v) => ['i', 'c', 's', 'x'].every((h) => Math.abs(v.diff[h] - v.cau
   is('a blank is stopped', of('Paid by DRC-03 [ARN]').level, 'stop');
   is('figures that do not tally are to be looked at', of('ITC lapsed CGST 400 SGST 400').level, 'look');
   is('figures that tally say so', of('ITC lapsed CGST 1,000 SGST 1,000').level, 'ok');
-  is('DRC-03 on ITC claimed short is questioned', of('Excess ITC paid by DRC-03').level, 'look');
+  is('DRC-03 on ITC claimed short is stopped', of('Excess ITC paid by DRC-03').level, 'stop');
   const up = E.computeWorkings(make(9000, 10000, 0), ctx);
-  is('lapsed on ITC claimed in excess is questioned', V.remarkVerdict(line(up, 'gstr9c.12F'), 'ITC lapsed', { ...opts, tolerance: up.tolerance }).level, 'look');
+  is('lapsed on ITC claimed in excess is stopped', V.remarkVerdict(line(up, 'gstr9c.12F'), 'ITC lapsed', { ...opts, tolerance: up.tolerance }).level, 'stop');
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

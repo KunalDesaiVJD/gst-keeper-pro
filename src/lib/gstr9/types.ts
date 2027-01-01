@@ -1232,6 +1232,8 @@ export interface WorkspaceContext {
   c9KnownLegacy?: boolean;
   /** Locked before the rules on what a GSTR-9C remark may say (remarkRules.ts, docs §84): its remarks do not open a line again. */
   c9RemarkLegacy?: boolean;
+  /** Locked before ITC remarks were compared with the reason picked (itcClaims.ts, docs §87). */
+  itcWordsLegacy?: boolean;
   /** Locked before NO_ITC_FROM (noItcBuilder.ts): a no-ITC builder's figures stay as reviewed. */
   noItcLegacy?: boolean;
   /**

@@ -7,8 +7,8 @@ import type { DiffLine } from '@/lib/gstr9/engine';
 import type { BvpDisposition } from '@/lib/gstr9/types';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { answersToo, otherSideWords, sameAmountRemarks, waitsWords, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
-import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
-import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { dispositionOf, splitOf } from '@/lib/gstr9/bvpRule';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
@@ -91,15 +91,16 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; hideText?: 
   const small = phone ? 'h-11 rounded-xl text-[15px]' : 'h-6 px-2 text-[11px]';
   if (draft !== null && d) {
     const same = draft.trim() === x.text;
+    const why = wordsWhy(d, draft, dispositionOf(d.justification) ?? null, splitOf(d.justification) ?? null, w);
     return (
       <div className="space-y-1.5" {...(isGstr9cLine(x.key) || isGstr9cLine(line.key) ? PERSON_ONLY : {})}>
         <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} autoFocus aria-label={`Remark: ${x.label}`} className={cn('bg-background', phone ? 'text-base' : 'text-xs')} />
         <RemarkVerdictLine line={d} remark={draft} onTakeOut={setDraft} phone={phone} />
+        {why && <p role="status" className="text-muted-foreground">{why}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!blanksWhy(draft) || !!remarkStop(d.key, draft, financialYear)}
+          <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!why}
             onClick={() => { justify(d.key, draft.trim(), d.diff); suggest(d, draft); setDraft(null); }}>Save everywhere</Button>
           <Button type="button" size="sm" variant="ghost" className={small} onClick={() => setDraft(null)}>Cancel</Button>
-          {blanksWhy(draft) && <span role="status" className="text-destructive">{blanksWhy(draft)}</span>}
         </div>
       </div>
     );

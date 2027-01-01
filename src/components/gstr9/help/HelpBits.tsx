@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils';
 import type { HelpFix } from '@/lib/gstr9/help';
 import type { HelpItem } from '@/lib/gstr9/helpCase';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
-import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
-import { remarkStop } from '@/lib/gstr9/remarkRules';
+import { dispositionOf, splitOf } from '@/lib/gstr9/bvpRule';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
 import { InsteadCard, RemarkVerdictLine } from '../remarks/DifferencePanel';
 import { RemarkGuideNote } from '../remarks/RemarkRules';
 import { useWorkspace } from '../WorkspaceContext';
@@ -70,7 +70,7 @@ export const HelpRemark: React.FC<{ item: HelpItem; phone?: boolean }> = ({ item
   if (!d) return null;
   if (item.remark === 'reason') return <RemarkReplace phone={phone} verdict={{ remark: { id: d.key, label: item.title }, ready: '' } as never} />;
   if (item.remark !== 'person' || !canEditReasons) return null;
-  const why = !text.trim() ? null : remarkStop(d.key, text, financialYear) ? 'This remark is not accepted on GSTR-9C.' : blanksWhy(text);
+  const why = wordsWhy(d, text, dispositionOf(d.justification) ?? null, splitOf(d.justification) ?? null, w);
   const same = text.trim() === saved && !d.open;
   return (
     <div className="space-y-1.5">

@@ -11,6 +11,7 @@ import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import type { BvpDisposition } from '@/lib/gstr9/types';
 import { RemarkVerdictLine } from '../remarks/DifferencePanel';
 import { useRemarkEffects } from '../remarks/useRemarkEffects';
+import { wordsWhy } from '@/lib/gstr9/remarkView';
 import { pickProblem, splitOpened } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 
@@ -65,7 +66,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pi
   const picks = d.bvp && !split && !d.bvp.autoOffset && !(d.bvp.covered && !d.requiresReason && !d.bvp.box) ? bvpDispositionsFor(d.key) : [];
   const pickWhy = split ? pickProblem(d, null, split, w.tolerance) : picks.length ? pickProblem(d, disp, null, w.tolerance) : null;
   const why = split && pickWhy ? `The parts no longer add up. Open the status of this line and set them again. ${pickWhy}`
-    : pickWhy ?? (!draft.trim() ? 'Write the remark.' : null);
+    : pickWhy ?? (!draft.trim() ? 'Write the remark.' : blanksWhy(draft) ? null : wordsWhy(d, draft, picks.length ? disp : dispositionOf(d.justification) ?? null, split, w));
   const blank = blanksWhy(draft);
   const same = draft.trim() === saved && (!picks.length || disp === (dispositionOf(d.justification) ?? null));
   const save = () => {
@@ -94,7 +95,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pi
       {split && <p className="text-xs text-muted-foreground">This reason is split. Its parts stay as they are; only the words change here.</p>}
       <Textarea value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value.trim()) setFromReady(false); }}
         onFocus={(e) => { const m = e.target.value.match(BLANK)?.[0]; if (m) { const at = e.target.value.indexOf(m); e.target.setSelectionRange(at, at + m.length); } }} rows={phone ? 6 : 4} autoFocus aria-label={`Remark: ${v.remark.label}`} className={phone ? 'text-base' : 'text-sm'} />
-      {draft.trim() && !blank && <RemarkVerdictLine line={d} remark={draft} phone={phone} />}
+      {draft.trim() && !blank && <RemarkVerdictLine line={d} remark={draft} phone={phone} pick={picks.length ? { disposition: disp ?? undefined } : undefined} />}
       {saved !== was && <p role="alert" className="text-xs text-destructive">This remark was changed by someone else while you were writing. It now reads: &ldquo;{saved || 'nothing'}&rdquo;. Saving puts yours in its place.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" className={small} disabled={!!blank || !!why || same} onClick={save}>Save remark</Button>

@@ -348,6 +348,13 @@ function carryNetted(d: DiffLine, diffs: DiffLine[], opts: ShareInput): SharedRe
  */
 function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
   const tol = opts.tolerance;
+  // 12F / 14T with words of their own: the reason given on ITC reco is offered in their place, stopped or not (docs §87).
+  diffs.forEach((d) => {
+    const mine = own(d);
+    if (!mine || !d.requiresReason) return;
+    const n = carryNetted(d, diffs, opts);
+    if (n?.words && !sameReason(n.words, mine)) d.instead = { words: n.words, sources: n.sources };
+  });
   type Src = { line: DiffLine; sources: SharedSource[]; standing: boolean };
   const lineOf = (key: string) => diffs.find((d) => d.key === key);
   const isReady = (sources: SharedSource[]) => sources.some((x) => lineOf(x.key)?.justification?.ready);
@@ -384,11 +391,6 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
     diffs.forEach((d) => {
       if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance') return;
       const mine = own(d);
-      // Words that cannot stay, where the reason given at the source would serve: offered, and a person takes them out.
-      if (mine && !d.instead && (d.stopped || d.blanks || d.stale)) {
-        const n = carryNetted(d, diffs, opts);
-        if (n?.words && !sameReason(n.words, mine)) d.instead = { words: n.words, sources: n.sources };
-      }
       if (d.blanks || d.stopped) return;
       const is9c = isGstr9cLine(d.key);
       // A person's words on GSTR-9C go to the form as written: they are checked again by a person when the figures move.

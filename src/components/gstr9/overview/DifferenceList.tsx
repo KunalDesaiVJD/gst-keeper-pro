@@ -150,7 +150,7 @@ export const DifferenceList: React.FC = () => {
                               <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden" title="Show the whole remark">
                                 <p className="line-clamp-1 whitespace-pre-wrap text-foreground group-open:line-clamp-none">{text}</p>
                               </summary>
-                              <EffectChip effect={j?.effect} text={text} />
+                              <EffectChip line={d} effect={j?.effect} text={text} />
                               <p className="text-muted-foreground">{j?.by ? `${j.by} · ` : ''}{fmtWhen(j?.at)}</p>
                             </details>
                           )}

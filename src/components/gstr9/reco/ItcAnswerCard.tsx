@@ -101,6 +101,7 @@ export const ItcAnswerCard: React.FC = () => {
                 aria-label="Remark"
                 placeholder={pick === 'no' ? 'Why Table 13 differs, e.g. which invoices will not be claimed and why' : 'Remark'}
               />
+              {draft.trim() && a.line?.requiresReason && !line && <RemarkVerdictLine line={a.line} remark={draft} pick={a.pickFor(pick === 'yes')} saved={same} />}
               {pick === 'no' && line && draft.trim() && <RemarkVerdictLine line={line} remark={draft} />}
               {canEditReasons && !(readOnly && pick === 'yes') && (
                 <div className="flex items-center justify-end gap-3">

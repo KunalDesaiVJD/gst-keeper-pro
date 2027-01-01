@@ -7,7 +7,9 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, Scale } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DiffLine } from '@/lib/gstr9/engine';
-import type { ValTax } from '@/lib/gstr9/types';
+import type { BvpSplitPart, ValTax } from '@/lib/gstr9/types';
+import type { ReasonPick } from '@/lib/gstr9/itcClaims';
+import { BVP_LABEL, itcPartShown } from '@/lib/gstr9/bvpRule';
 import { amountShown, remarkVerdict, remarkView, type Cause } from '@/lib/gstr9/remarkView';
 import { remarkTableOf, withoutStopped } from '@/lib/gstr9/remarkRules';
 import { useWorkspace } from '../WorkspaceContext';
@@ -55,12 +57,16 @@ export const DiffWalk: React.FC<{ line: DiffLine; label?: string; phone?: boolea
   );
 };
 
+const FIX_HEADS = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const;
+const money = (v: number) => Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** The most important thing the checks say about the remark, on one line; the rest of it on a click. */
-export const RemarkVerdictLine: React.FC<{ line: DiffLine; remark: string; saved?: boolean; onTakeOut?: (text: string) => void; phone?: boolean }> = ({ line, remark, saved, onTakeOut, phone }) => {
+export const RemarkVerdictLine: React.FC<{ line: DiffLine; remark: string; saved?: boolean; onTakeOut?: (text: string) => void; phone?: boolean; /** The reason as picked in the box. */ pick?: ReasonPick; /** Takes the split the remark tells. */ onFix?: (split: BvpSplitPart[]) => void }> = ({ line, remark, saved, onTakeOut, phone, pick, onFix }) => {
   const { workings, financialYear } = useWorkspace();
   const [more, setMore] = useState(false);
   const signedBefore = !!workings.ctx.c9RemarkLegacy;
-  const v = useMemo(() => remarkVerdict(line, remark, { tolerance: workings.tolerance, financialYear, saved, signedBefore }), [line, remark, workings.tolerance, financialYear, saved, signedBefore]);
+  const wordsBefore = !!workings.ctx.itcWordsLegacy;
+  const v = useMemo(() => remarkVerdict(line, remark, { tolerance: workings.tolerance, financialYear, saved, signedBefore, wordsBefore, pick }), [line, remark, workings.tolerance, financialYear, saved, signedBefore, wordsBefore, pick]);
   if (v.level === 'quiet') return null;
   const table = remarkTableOf(line.key);
   const without = v.rule && onTakeOut && table ? withoutStopped(table, remark, financialYear) : null;
@@ -76,6 +82,12 @@ export const RemarkVerdictLine: React.FC<{ line: DiffLine; remark: string; saved
           {without !== null && <> <button type="button" className={cn(link, 'ml-2')} onClick={() => onTakeOut!(without)}>{without ? 'Take that sentence out' : 'Take the remark out'}</button></>}
         </p>
         {more && v.more && <p className="text-muted-foreground">{v.more}</p>}
+        {v.fix && onFix && (
+          <p className="text-foreground">
+            As the remark says: {v.fix.map((p) => `${BVP_LABEL[p.disposition]} ${FIX_HEADS.filter(([h]) => Math.abs(p.amount[h] ?? 0) > 0.004).map(([h, n]) => `${n} ${money(itcPartShown(line.key, p.disposition, (line.bvp?.box ?? line.bvp?.residual ?? line.diff)[h], p.amount[h] ?? 0))}`).join(', ')}`).join('; ')}.{' '}
+            <button type="button" className={link} onClick={() => onFix(v.fix!)}>Split it so</button>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -86,6 +98,7 @@ export const InsteadCard: React.FC<{ line: DiffLine; onUse: () => void; phone?: 
   if (!line.instead) return null;
   return (
     <div className={cn('border border-dashed', phone ? 'rounded-xl px-3.5 py-3 text-[13px]' : 'rounded-md px-2.5 py-1.5 text-xs')}>
+      <p className="text-muted-foreground">The reason already given for this ITC reads:</p>
       <p className="whitespace-pre-line">{line.instead.words}</p>
       <button type="button" className={cn('font-medium text-primary hover:underline', phone && 'min-h-[44px]')} onClick={onUse}>
         Use this instead
