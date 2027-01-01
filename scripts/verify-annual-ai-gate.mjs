@@ -23,7 +23,9 @@ const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).
 const files = [...walk('src/lib/gstr9'), ...walk('src/components/gstr9'), ...walk('src/components/phone/views/annual')];
 is('only annualAi.ts talks to the assistant', files.filter((f) => /invoke\(\s*['"]gst-assistant/.test(read(f))), ['src/lib/gstr9/annualAi.ts']);
 const ALLOWED = {
-  askAnnualAi: ['src/lib/gstr9/annualAi.ts', 'src/lib/gstr9/helpApi.ts', 'src/lib/gstr9/itcCaseApi.ts', 'src/lib/gstr9/remarkEffectApi.ts', 'src/lib/gstr9/rule86bAi.ts', 'src/lib/gstr9/varianceSummaryApi.ts', 'src/lib/gstr9/writeOffAiApi.ts'],
+  askAnnualAi: ['src/lib/gstr9/annualAi.ts', 'src/lib/gstr9/books/draftAi.ts', 'src/lib/gstr9/helpApi.ts', 'src/lib/gstr9/itcCaseApi.ts', 'src/lib/gstr9/remarkEffectApi.ts', 'src/lib/gstr9/rule86bAi.ts', 'src/lib/gstr9/varianceSummaryApi.ts', 'src/lib/gstr9/writeOffAiApi.ts'],
+  suggestWithAi: ['src/components/gstr9/books/useDraft.ts', 'src/lib/gstr9/books/draftAi.ts'], // the Prepare button
+  readTotalWithAi: ['src/components/gstr9/books/useDraft.ts', 'src/lib/gstr9/books/draftAi.ts'], // the button on a scanned paper
   askHelp: ['src/components/gstr9/help/HelpProvider.tsx', 'src/lib/gstr9/helpApi.ts'], // the button on 14 Help
   prepareItcCase: ['src/components/gstr9/reco/useItcCase.ts', 'src/lib/gstr9/itcCaseApi.ts'], // the button; Mark prepared
   itcRemarksForPrepare: ['src/components/gstr9/WorkspaceContext.tsx', 'src/lib/gstr9/itcCaseApi.ts'], // Mark prepared
@@ -43,7 +45,7 @@ is('saving a remark uses the rules only', ['src/components/gstr9/ui.tsx', 'src/c
 const wc = read('src/components/gstr9/WorkspaceContext.tsx');
 is('Mark prepared asks once, on the saved figures, before the sign-off', [wc.match(/itcRemarksForPrepare\(/g).length, wc.indexOf('itcRemarksForPrepare(client') > wc.indexOf("if (action === 'prepare') {") && wc.indexOf('itcRemarksForPrepare(client') < wc.indexOf('row = await signoffAnnualReturn(')], [1, true]);
 const fn = read('supabase/functions/gst-assistant/index.ts');
-is('every mode of the function goes through the gate', [(fn.match(/oneToolCall</g) ?? []).length, (fn.match(/annualAsk</g) ?? []).length], [2, 7]);
+is('every mode of the function goes through the gate', [(fn.match(/oneToolCall</g) ?? []).length, (fn.match(/annualAsk</g) ?? []).length], [2, 9]);
 
 // 2. Who may start a call.
 is('no trigger is refused', [G.triggerOf({}), G.triggerOf({ trigger: 'open' })], [null, null]);

@@ -3,8 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { READ_TALLY_DUTY } from '@/lib/gstr9/books/books';
-import { buildDraft, type Draft, type Question, type Voucher } from '@/lib/gstr9/books/draft';
+import { auditedFrom, type AuditedFound } from '@/lib/gstr9/books/auditedPaper';
+import { aiQuestions, readTotalWithAi, suggestWithAi, withPicks, type AiPicks } from '@/lib/gstr9/books/draftAi';
+import { buildDraft, openQuestions, type Draft, type Question, type Voucher } from '@/lib/gstr9/books/draft';
 import { DRAFT_POLICY, loadAnswers, loadDraft, loadVouchers, saveAnswers, writeDraft } from '@/lib/gstr9/books/draftStore';
+import { loadPaperParts, loadPapers } from '@/lib/gstr9/papers/papersStore';
+import { supabase } from '@/integrations/supabase/client';
 import { useLiveChanges } from '@/lib/live/useLive';
 import { usePolicy } from '@/lib/policies';
 import { useWorkspace } from '../WorkspaceContext';
@@ -30,6 +34,24 @@ export function useDraft() {
   const entries = useRef<{ readId: string; list: Voucher[] } | null>(null);
   const draft = made && made.readId === books?.id ? made.draft : null;
 
+  /** What the assistant suggested, by question; never an answer until a person takes it. */
+  const picks = useRef<AiPicks>({});
+  const consent = useQuery({
+    queryKey: ['annual-draft-consent', client.id], staleTime: 60_000,
+    queryFn: async () => { const { data, error } = await supabase.from('clients').select('ai_consent_at, ai_opt_out').eq('id', client.id).maybeSingle(); if (error) throw error; return !!data?.ai_consent_at && !data.ai_opt_out; },
+  }).data === true;
+  /** The total income the papers print: typed papers by rule, a scan only when a person asks. */
+  const papers = useQuery({
+    queryKey: ['annual-draft-papers', client.id, fy], staleTime: 60_000,
+    queryFn: async () => {
+      const list = ((await loadPapers(client.id, fy)) ?? []).filter((p) => p.type === 'audit_report' || p.type === 'profit_loss');
+      const found: AuditedFound[] = [];
+      for (const p of list.filter((x) => x.parts).slice(0, 5)) found.push(...auditedFrom(p.name, await loadPaperParts(p.id)));
+      return { found, scans: list.filter((p) => p.scanPages.length || (p.status === 'not_read' && /\.(jpe?g|png|webp)$/i.test(p.path))) };
+    },
+  }).data;
+  const [scanned, setScanned] = useState<AuditedFound[]>([]);
+
   const held = row.data?.live ? row.data : null;
   const builder = client.regular_sub_type === 'Builder';
   const mayUse = can(READ_TALLY_DUTY, client.id);
@@ -50,7 +72,16 @@ export function useDraft() {
     if (!books || stop || !ledgers.data) return;
     if (entries.current?.readId !== books.id) entries.current = { readId: books.id, list: await loadVouchers(books.id, fy, (m) => setBusy(`Reading the entries, month ${m} of 12`)) };
     setBusy('Working out the figures');
-    const d = buildDraft(fy, ledgers.data, entries.current.list, await loadAnswers(client.id));
+    let d = buildDraft(fy, ledgers.data, entries.current.list, await loadAnswers(client.id));
+    if (!Object.keys(picks.current).length) for (const q of held?.summary?.questions ?? []) if (q.hintWhy && q.hint) picks.current[q.key] = { v: q.hint, why: q.hintWhy };
+    // Only the Prepare button itself asks the assistant, and only for what no rule settles.
+    const ask = aiQuestions(d);
+    if (!Object.keys(given).length && consent && openQuestions(d).some((q) => ask.includes(q))) {
+      setBusy('Asking the assistant about what the rules do not settle');
+      const r = await suggestWithAi(client.id, fy, ask, entries.current.list, ledgers.data);
+      if ('error' in r) toast.warning(`${r.error} The draft goes on without suggestions.`); else picks.current = r.picks;
+    }
+    d = withPicks(d, picks.current);
     setMade({ readId: books.id, draft: d });
     if (!write) return;
     setBusy('Filling the blanks');
@@ -66,6 +97,12 @@ export function useDraft() {
     await reload();
     toast.success('The draft is out. Figures typed or changed by people stayed.');
   });
+  const readScan = (paperId: string, name: string) => job(`Reading ${name}`, async () => {
+    const r = await readTotalWithAi(client.id, fy, paperId);
+    if ('error' in r) throw new Error(r.error);
+    if (!r.found) { toast.info(`No total income could be read for certain in ${name}. Type it from the paper.`); return; }
+    setScanned((l) => [...l.filter((x) => x.paper !== name), { ...r.found!, paper: name }]);
+  });
   const answerOnly = (given: Record<string, string | null>) => job('Saving the answers', () => saveAnswers(client.id, given));
 
   const said = answers.data ?? {};
@@ -75,6 +112,7 @@ export function useDraft() {
     ready: !row.isLoading && !answers.isLoading && !state.isLoading,
     error: (row.error ?? answers.error ?? state.error) as Error | null,
     newer: !!held && !!books && held.readId !== books.id,
-    prepare, undo, answerOnly,
+    consent, audited: [...(papers?.found ?? []), ...scanned], scans: consent ? (papers?.scans ?? []).filter((p) => !scanned.some((x) => x.paper === p.name)) : [],
+    prepare, undo, answerOnly, readScan,
   };
 }

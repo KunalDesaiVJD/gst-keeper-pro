@@ -26,6 +26,8 @@ export interface Question {
   /** Empty: nothing to choose, a person looks at it in the step. */
   options: Array<{ v: string; label: string }>;
   hint: string | null;
+  /** Set when the assistant, not a rule, suggested it: why, in its words. */
+  hintWhy?: string;
   answer: string | null;
   step: 'sales' | 'purchases' | 'duties' | 'rcm' | 'gstr9' | 'portal';
   examples: Example[];

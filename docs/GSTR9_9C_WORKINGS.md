@@ -3076,6 +3076,11 @@ figures. A person still answers, reviews, marks prepared, verifies and locks; **
 - **What Tally does not settle is asked** ("Needs you"), never guessed: the nature of income without GST, ITC that section 17(5) may block, the GSTR-9C expense head, an expense reverse charge may
   fall on, reverse charge booked without a rate, GST booked with no bill beside it, the audited total. A suggestion is shown as one and counts only when a person takes it. Answers are kept
   per client (`annual_ledger_choices`) for the next years.
+- **AI only on the button, only a suggestion** (`draftAi.ts`, `gst-assistant` modes `books_case`, `paper_total`, through the gate of §54): pressing Prepare asks it about the questions no rule has a
+  suggestion for, with up to five entries of each ledger. It may name one of a question's own answers with its reason, never an amount. Only for a client whose consent to AI is recorded
+  (`ai_consent_at`); others get the rules alone. Filling in answers does not ask again, and an unchanged question gets the kept answer.
+- **The audited total** is offered from a typed audit report or profit and loss account under Papers by rule (`auditedPaper.ts`); a scan is read by AI only when a person presses it. Either way a
+  person takes the figure.
 - **Written together or not at all** (`annual_draft_apply`, duty `read_tally_books`) through `save_annual_return_doc`, so versions, the freeze after Mark prepared, the lock and the change log
   hold. It needs the latest read, and one that ties. The read a draft stands on is never pruned.
 - **Kept or deleted** (`annual_books_retention`, pg_cron daily): 90 days after GSTR-9 and GSTR-9C are both filed (no 9C filed: not before 90 days after 31 December), every Tally entry that touches

@@ -56,7 +56,7 @@ export const PrepareSection: React.FC = () => {
             : !D.mayUse ? <p className="text-sm text-muted-foreground">You do not have the duty to prepare from Tally.</p>
               : D.readOnly && D.on ? <p className="text-sm text-muted-foreground">This working is closed for changes, so the figures are only compared.</p> : null}
       </SectionCard>
-      <Questions list={D.questions} disabled={!D.mayUse || !!D.busy} onSave={(a) => void D.prepare(a)} onOpen={openLedger} saveWords={D.write ? 'Fill in' : 'Save'} />
+      <Questions D={D} list={D.questions} disabled={!D.mayUse || !!D.busy} onSave={(a) => void D.prepare(a)} onOpen={openLedger} saveWords={D.write ? 'Fill in' : 'Save'} />
       {D.held && <Filled written={D.held.written} onOpen={openLedger} />}
       {D.held?.summary && D.held.summary.kept.length > 0 && <Beside title="Figures kept as typed" description="Tally shows another figure. Change the typed one in its step if Tally is right." rows={D.held.summary.kept} onOpen={openLedger} />}
       {compared && <>
@@ -71,7 +71,7 @@ export const PrepareSection: React.FC = () => {
 type Opener = (ledger: string | null) => (() => void) | undefined;
 const Name: React.FC<{ text: string; go?: () => void }> = ({ text, go }) => (go ? <button type="button" className="text-left font-medium text-primary hover:underline" onClick={go}>{text}</button> : <span className="font-medium">{text}</span>);
 
-const Questions: React.FC<{ list: Question[]; disabled: boolean; saveWords: string; onSave: (a: Record<string, string | null>) => void; onOpen: Opener }> = ({ list, disabled, saveWords, onSave, onOpen }) => {
+const Questions: React.FC<{ D: ReturnType<typeof useDraft>; list: Question[]; disabled: boolean; saveWords: string; onSave: (a: Record<string, string | null>) => void; onOpen: Opener }> = ({ D, list, disabled, saveWords, onSave, onOpen }) => {
   const goStep = useGoStep();
   const [pick, setPick] = useState<Record<string, string>>({});
   const [all, setAll] = useState(false);
@@ -103,6 +103,11 @@ const Questions: React.FC<{ list: Question[]; disabled: boolean; saveWords: stri
                   <td className={td}><Name text={q.title} go={onOpen(q.ledger)} /></td>
                   <td className={td}>{q.why}
                     {q.examples.length > 0 && <button type="button" className="ml-1.5 text-xs text-primary hover:underline" aria-expanded={why === q.key} onClick={() => setWhy(why === q.key ? null : q.key)}>{why === q.key ? 'Hide entries' : 'See entries'}</button>}
+                    {q.hintWhy && q.answer === null && <span className="mt-0.5 block text-xs text-muted-foreground">Assistant suggests {q.options.find((o) => o.v === q.hint)?.label}: {q.hintWhy}</span>}
+                    {q.kind === 'audited' && <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {D.audited.map((a, i) => <span key={i}>{a.paper}, {a.where}: {a.label} <Money value={a.amount} />{a.unit ? ` (printed in ${a.unit})` : ''} <button type="button" disabled={disabled} className="text-primary hover:underline" onClick={() => setPick({ ...pick, [q.key]: String(a.amount) })}>Use</button></span>)}
+                      {D.scans.map((p) => <button key={p.id} type="button" disabled={disabled} className="text-primary hover:underline" onClick={() => void D.readScan(p.id, p.name)}>Read {p.name} with AI</button>)}
+                    </span>}
                     {why === q.key && <ul className="mt-1 space-y-1 text-xs text-muted-foreground">{q.examples.map((x, i) => <li key={i}>{x.d.split('-').reverse().join('-')} · {x.t} {x.n} · <Money value={x.a} /> · {[x.p, x.x].filter(Boolean).join(' · ')}</li>)}</ul>}
                   </td>
                   <td className={cn(td, num)}><Money value={q.amount} /></td>

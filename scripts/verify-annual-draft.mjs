@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const js = buildSync({ stdin: { contents: "export * from '@/lib/gstr9/books/draft'; export * from '@/lib/gstr9/books/apply'; export * from '@/lib/gstr9/books/split'; export * from '@/lib/gstr9/books/classify'; export { emptyDocs } from '@/lib/gstr9/defaults';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', write: false, alias: { '@': path.join(root, 'src') } }).outputFiles[0].text;
+const js = buildSync({ stdin: { contents: "export * from '@/lib/gstr9/books/draft'; export * from '@/lib/gstr9/books/apply'; export * from '@/lib/gstr9/books/split'; export * from '@/lib/gstr9/books/classify'; export * from '@/lib/gstr9/books/auditedPaper'; export { emptyDocs } from '@/lib/gstr9/defaults';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', write: false, alias: { '@': path.join(root, 'src') } }).outputFiles[0].text;
 const D = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 
 let bad = 0;
@@ -148,6 +148,13 @@ eq(D.compareDraft(mine, e).differs.map((k) => k.place), ['Sales Spares', 'Lathe'
 const kd = (name, p, h) => D.ledgerKind({ name, path: p, dutyHead: h ?? null });
 ok(kd('Process Charges', G.exp).k === 'expense' && kd('CGST not available', G.exp).k === 'expense' && kd('GST Payable', G.tax).k === 'gst' && kd('CGST Traders', G.cr).k === 'other', 'ledgers that only look like tax');
 ok(D.ledgerKind({ name: 'Output SGST 9%', path: G.tax, dutyHead: null }).rate === 18 && kd('Input IGST 5%', G.tax).side === 'in', 'rate and side from the name');
+
+// the audited total, as papers print it
+const P = (text) => D.auditedFrom('P', [{ title: 'Page 2', kind: 'text', text }]).map((x) => [x.amount, x.unit]);
+eq(P('III. Total Income (I + II) 24 12,34,567.50 11,00,000.00'), [[1234567.5, null]], 'the year’s own column');
+eq(P('(₹ in lakhs)\nTotal revenue 24 1,234.56 999.00'), [[123456000, 'lakhs']], 'a paper in lakhs');
+eq(P('Total income tax paid 50,000\nIncome total 5'), [], 'not every total');
+eq(D.auditedFrom('P', [{ title: 'PL', kind: 'table', rows: [['Total income', null, 7654321, 1]] }]).map((x) => x.amount), [7654321], 'a sheet');
 
 if (bad) { console.error(`${bad} failed`); process.exit(1); }
 console.log('Annual draft from Tally: ok');

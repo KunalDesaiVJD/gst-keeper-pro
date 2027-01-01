@@ -53,12 +53,15 @@ export const AnnualDraftPhone: React.FC = () => {
       <PhoneSheet open={!!q} onOpenChange={(o) => { if (!o) setQ(null); }} title={q?.title ?? ''} description={q ? `${q.why} ${signed(q.amount)}` : undefined}
         footer={q ? <SheetButtons onCancel={() => setQ(null)} confirmLabel="Save" disabled={!v || !!D.busy || (q.kind === 'audited' && !Number.isFinite(Number(v)))} onConfirm={() => { void D.answerOnly({ [q.key]: v }); setQ(null); }} /> : null}>
         {q?.kind === 'audited'
-          ? <input value={v} inputMode="decimal" aria-label={q.title} onChange={(e) => setV(e.target.value.replace(/[,\s₹]/g, ''))} className="h-12 rounded-xl border border-input bg-card px-3 text-right text-base" />
+          ? <><input value={v} inputMode="decimal" aria-label={q.title} onChange={(e) => setV(e.target.value.replace(/[,\s₹]/g, ''))} className="h-12 rounded-xl border border-input bg-card px-3 text-right text-base" />
+            {D.audited.map((a, i) => <button key={i} type="button" onClick={() => setV(String(a.amount))} className="min-h-[48px] rounded-xl border border-input bg-card px-3.5 py-2 text-left text-[13px]">{a.paper}, {a.where}: {a.label} <b>{signed(a.amount)}</b>{a.unit ? ` (printed in ${a.unit})` : ''}</button>)}
+            {D.scans.map((p) => <Button key={p.id} variant="outline" className="h-12 rounded-xl" disabled={!!D.busy} onClick={() => void D.readScan(p.id, p.name)}><span className="truncate">Read {p.name} with AI</span></Button>)}</>
           : q?.options.map((o) => (
             <label key={o.v} className="flex min-h-[48px] items-center gap-3 rounded-xl border border-input bg-card px-3.5 py-2 text-[15px]">
               <input type="radio" name="draft-answer" checked={v === o.v} onChange={() => setV(o.v)} />{o.label}{o.v === q.hint ? ' (suggested)' : ''}
             </label>
           ))}
+        {q?.hintWhy ? <p className="text-[13px] text-muted-foreground">Assistant: {q.hintWhy}</p> : null}
         {D.held && q ? <p className="text-[13px] text-muted-foreground">Answer all, then press Prepare again to fill them in.</p> : null}
       </PhoneSheet>
     </>
