@@ -71,3 +71,6 @@ are still public. In order:
 `annual-return-evidence` and `chat-attachments` follow the same steps (their
 uploaders are the app only: `src/lib/gstr9/store.ts`,
 `src/components/chat/MentionInput.tsx`).
+
+**1 Jan 2027:** `annual-return-evidence` is private (`20270102110000`), and the new private bucket `annual-return-papers` (supporting papers of GSTR-9 / 9C,
+`docs/GSTR9_9C_WORKINGS.md` §83) is opened the same way. Only `chat-attachments` is still public.

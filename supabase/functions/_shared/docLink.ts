@@ -20,7 +20,7 @@ export const setDocLinkOrigin = (origin: string): void => { linkOrigin = String(
 export const DOC_LINK_RE = /^[A-Za-z0-9_-]{12}$/;
 
 /** The buckets whose files are opened through /d/<id>. */
-export const DOC_BUCKETS = ['return-pdfs', 'annual-return-evidence', 'chat-attachments'] as const;
+export const DOC_BUCKETS = ['return-pdfs', 'annual-return-evidence', 'annual-return-papers', 'chat-attachments'] as const;
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

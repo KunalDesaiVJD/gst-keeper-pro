@@ -1,11 +1,12 @@
 // What the Annual Return workspace shows beyond the MASTER_PMS sheets (Kunal, 31 Dec 2026: "the export should cover the
 // entire workings and nothing to be left"). papers.ts keeps each sheet's own layout, row ids and links; this file adds
 // what a step's sub-tabs, notes and statuses say under it (supplement, called by paper()), and the papers for screens
-// that have no sheet of their own: A4, A5, B7, B8, C1A, D1A, D2B and F2.
+// that have no sheet of their own: A4, A5, B7, B8, B9, C1A, D1A, D2B and F2.
 // Rules: a figure is read from the working (docs / Workings) or from PaperExtras, never worked again here; nothing calls
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
 
+import { PAPER_STATUS_WORDS, PAPER_TYPES, paperCaution, paperGaps, papersLine } from '../papers/papers';
 import { booksForPaper, booksPoints, STATUS_WORDS } from '../books/books';
 import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote } from '../table8Lapsed';
 import { relevantFindings } from '../bridgeRelevance';
@@ -582,7 +583,7 @@ function carpetDetail(s: Spec, p: PaperBuilder, c: Ctx): void {
 
 // ─── Papers of their own ────────────────────────────────────────────────────────────────────────────
 
-export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
+export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; B9(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
 
 const G1A_ROWS: Array<[string, string]> = [
   ['b2c', '4A  B2C supplies'], ['b2b', '4B  B2B supplies'], ['exp', '4C  Exports on payment of tax'], ['sez', '4D  SEZ on payment of tax'], ['deemed', '4E  Deemed exports'],
@@ -718,6 +719,25 @@ export function extraPapers(c: Ctx): ExtraPaper {
       rows.forEach((r) => g.data(r.name, r.group, r.opening, r.debit, r.credit, r.closing));
       g.sub('TOTAL', '', total.opening, total.debit, total.credit, total.closing);
       p.note('Debit plus, credit in brackets. Opening and closing are of the whole Tally company; debit and credit are of this GSTIN.');
+      return paper(c, s, p);
+    },
+
+    B9() {
+      const p = new PaperBuilder();
+      const s: Spec = {
+        ref: 'B9', title: 'PAPERS — Supporting papers and what was not read', sheet: 'B9 SUPPORTING PAPERS', phase: 'collect', master: '—',
+        source: 'Source: Portal data › Papers. Each paper as uploaded by the firm’s staff. No figure of the return is taken from this paper', widths: [48, 30, 16, 60, 30], freezeCols: 1,
+      };
+      const list = x.papers;
+      p.h1('SUPPORTING PAPERS');
+      if (!list?.length) {
+        p.note(list ? 'No supporting paper was uploaded for this year.' : list === null ? 'Supporting papers are not kept in this database yet.' : 'The supporting papers were not loaded for this file.');
+        return paper(c, s, p);
+      }
+      p.h2(`${list.length} paper${list.length === 1 ? '' : 's'}: ${papersLine(list)}`);
+      const g = new Grid(s, p, [['PAPER', 48], ['WHAT IT IS', 30], ['READING', 16], ['NOT READ, AND WHY', 60], ['ADDED BY', 30]]);
+      list.forEach((q) => g.data(q.fromZip ? `${q.name} (from ${q.fromZip})` : q.name, q.type ? PAPER_TYPES[q.type] ?? 'Something else' : 'Not said', PAPER_STATUS_WORDS[q.status],
+        [paperCaution(q, c.meta.gstin), paperGaps(q)].filter(Boolean).join('. '), `${q.by ?? 'Staff'}, ${fmtDateTime(q.at)}`));
       return paper(c, s, p);
     },
 

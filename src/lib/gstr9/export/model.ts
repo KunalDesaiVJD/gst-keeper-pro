@@ -5,6 +5,7 @@
 // figures; excel.ts and pdf.ts only lay it out. Nothing here computes tax.
 
 import type { BooksLedger, BooksRead } from '../books/books';
+import type { Paper } from '../papers/papers';
 import type { ItcCaseView } from '../itcCase';
 import type { ChangeLogEntry } from '../audit';
 import type { StepKey, Workings } from '../engine';
@@ -78,6 +79,8 @@ export interface PaperExtras {
   /** The Overview's step checklist. */
   /** Portal data › Books (Tally): the last finished read and its ledgers (§82). */
   books?: { read: BooksRead; ledgers: BooksLedger[] } | null;
+  /** Portal data › Papers: the supporting papers, and what was not read of each (§83). */
+  papers?: Array<Omit<Paper, 'path'>> | null;
   steps?: Array<{ key: StepKey; label: string; tone: string; detail: string }>;
   /** Portal data › GSTR-9 vs GSTR-1 / 3B. */
   bridge?: BridgeResult | null;
@@ -110,7 +113,7 @@ export interface PaperExtras {
  */
 export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
   overview: ['A3', 'A4', 'C5'],
-  portal: ['B6', 'B7', 'B8', 'C5', 'F2'],
+  portal: ['B6', 'B7', 'B8', 'B9', 'C5', 'F2'],
   sales: ['B1', 'C6', 'D2A', 'C5', 'F2'],
   purchases: ['B2', 'C5', 'F2'],
   duties: ['B3', 'B4', 'C5', 'F2'],

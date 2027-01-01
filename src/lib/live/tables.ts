@@ -11,6 +11,7 @@ export const LIVE_TABLES = {
     'annual_return_interest_overrides',
     'tally_company_matches',
     'annual_books_reads',
+    'annual_papers',
     'annual_filing_exceptions',
     'annual_return_ai_tables',
     'annual_return_builder_closes',
