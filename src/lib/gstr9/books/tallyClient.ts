@@ -110,6 +110,14 @@ export async function readTally(clientId: string, fy: string, o: { fresh?: boole
   return (f.data as unknown as { status: 'complete' | 'untied' }).status;
 }
 
+/** Each company name against the client's: its own name, one another client has too, or another name. Decided in the database. */
+export type NameFit = 'same' | 'shared' | 'other';
+export async function companyNameFits(clientId: string, names: string[]): Promise<Record<string, NameFit>> {
+  const { data, error } = await supabase.rpc('tally_company_names', { p_client_id: clientId, p_names: names });
+  if (error) throw booksError(error);
+  return (data ?? {}) as unknown as Record<string, NameFit>;
+}
+
 export async function matchCompany(clientId: string, c: TallyCompany, reason: string): Promise<void> {
   const { error } = await supabase.rpc('tally_company_match', { p_client_id: clientId, p_company_guid: c.guid, p_company_name: c.name, p_gstins: c.gstins, p_pan: c.pan, p_reason: reason || null });
   if (error) throw booksError(error);

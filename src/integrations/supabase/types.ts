@@ -13648,6 +13648,10 @@ export type Database = {
         }
         Returns: string
       }
+      tally_company_names: {
+        Args: { p_client_id: string; p_names: string[] }
+        Returns: Json
+      }
       tally_company_unmatch: {
         Args: {
           p_client_id: string
