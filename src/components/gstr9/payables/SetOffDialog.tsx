@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, FileUp, Loader2, RefreshCw } from 'lucide-react';
+import { ExternalLink, FileUp, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -10,22 +10,19 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { addSetOff, loadDrc03s, uploadEvidence } from '@/lib/gstr9/store';
+import { addSetOff, uploadEvidence } from '@/lib/gstr9/store';
 import { drc03UploadProblems } from '@/lib/gstr9/drc03Arn';
 import { drc03Available, drc03InterestLeft, drc03MatchesFY, drc03Settles, sideInterest, GSTR3B_TABLES, PAYABLE_EPS, SIDE_LABEL, type PayableSide, type SetOffMethod } from '@/lib/gstr9/payables';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney, parsePlain } from '../grid/money';
 import { Note } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
-import { useExtensionBridge } from '../portal/useExtensionBridge';
+import { AnnualPullButton } from '../portal/AnnualPullDialog';
 import { rupees, sumTax } from '../overview/steps';
 import { safeHref } from '@/lib/safeHref';
-import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 const RUPEE_TOLERANCE = 1;
-const POLL_MS = 10_000;
-const POLL_MAX = 36;
 
 const clamp0 = (a: Tax): Tax => ({ i: Math.max(a.i, 0), c: Math.max(a.c, 0), s: Math.max(a.s, 0), x: Math.max(a.x, 0) });
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -55,7 +52,6 @@ const today = () => new Date().toISOString().slice(0, 10);
  */
 export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void; initialSide?: PayableSide }> = ({ open, onOpenChange, initialSide }) => {
   const { client, financialYear, workings: w, setOffs, drc03s, reloadPayables, userName } = useWorkspace();
-  const bridge = useExtensionBridge(client.id);
   const [side, setSide] = useState<PayableSide>(initialSide ?? 'output');
   const [method, setMethod] = useState<SetOffMethod>('drc03');
   const [drcMode, setDrcMode] = useState<'synced' | 'upload'>('synced');
@@ -68,8 +64,6 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
   const [amounts, setAmounts] = useState<Record<keyof Tax, string>>({ i: '', c: '', s: '', x: '' });
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const outstanding = w.payables[side].balance;
   const periods = useMemo(() => periodsFrom(financialYear), [financialYear]);
@@ -98,7 +92,6 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
     setAmounts(toText(clamp0(w.payables[startSide].balance)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  useEffect(() => () => { if (pollTimer.current) clearInterval(pollTimer.current); }, []);
 
   // Prefill the amounts: what is outstanding on this side, capped by what the picked DRC-03 has left.
   useEffect(() => {
@@ -142,38 +135,6 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
     if (!file) problems.push('Attach the filed GSTR-3B copy — the effect is accepted only with it.');
   }
   if (docDate && docDate > today()) problems.push('The date cannot be in the future.');
-
-  const syncDrc03 = () => {
-    if (!bridge.ready) {
-      noPortalLinkToast('import the DRC-03 from the portal', 'Or upload its copy instead.');
-      return;
-    }
-    const before = new Set(drc03s.map((d) => `${d.id}|${d.status}`));
-    setSyncing(true);
-    bridge.start({ mode: 'drc03' }, (ok, err) => {
-      if (ok) toast.success('A GST portal tab is opening — type the CAPTCHA there; the DRC-03s are read and appear here.');
-      else { setSyncing(false); toast.error(`Could not start the DRC-03 sync: ${err || 'the extension did not answer'}`); }
-    });
-    if (pollTimer.current) clearInterval(pollTimer.current);
-    let tries = 0;
-    const run = setInterval(async () => {
-      tries += 1;
-      try {
-        const list = await loadDrc03s(client.id);
-        if (pollTimer.current !== run) return;
-        const fresh = list.filter((d) => !before.has(`${d.id}|${d.status}`)).length;
-        if (fresh > 0 || tries >= POLL_MAX) {
-          clearInterval(run);
-          pollTimer.current = null;
-          setSyncing(false);
-          await reloadPayables();
-          if (fresh > 0) toast.success(`${fresh} DRC-03${fresh === 1 ? '' : 's'} synced from the portal.`);
-          else toast.warning('No new DRC-03 arrived after 6 minutes. Check the portal tab, or import the DRC-03 by uploading its copy.');
-        }
-      } catch { /* keep polling */ }
-    }, POLL_MS);
-    pollTimer.current = run;
-  };
 
   const save = async () => {
     if (problems.length) return;
@@ -252,10 +213,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-muted-foreground">DRC-03s of this client, this FY&apos;s first.</span>
-                    <Button type="button" size="sm" variant="outline" className="h-7" onClick={syncDrc03} disabled={syncing}>
-                      {syncing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1 h-3.5 w-3.5" />}
-                      {syncing ? 'Waiting for the portal…' : 'Sync DRC-03s from the portal'}
-                    </Button>
+                    <AnnualPullButton keys={['drc03']} variant="outline" className="h-7">Pull DRC-03s from the portal</AnnualPullButton>
                   </div>
                   {drcList.length === 0 ? (
                     <Note tone="warn">No DRC-03 is in the system for this client. Sync them from the portal, or import this one by uploading its copy.</Note>

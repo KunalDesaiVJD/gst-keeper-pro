@@ -183,3 +183,7 @@ the Pull dialog and in the "not pulled" message until a pull of that kind has on
 - Additional Notices and Orders lists the department's papers in the case folders that View Notice and
   Orders does not hold.
 - Check: `node scripts/verify-portal-reports.mjs`.
+
+## Annual Return (GSTR-9 / 9C)
+
+The 9 / 9C steps do not use a report's Pull: everything they read comes by one pull, `src/lib/gstr9/annualPull.ts` (`docs/GSTR9_9C_WORKINGS.md` §88). What it saves is the same data the reports read, so a report opened afterwards has it.

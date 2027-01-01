@@ -1,38 +1,30 @@
 import React from 'react';
 import { Download } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import type { PullKey } from '@/lib/gstr9/annualPull';
 import { isInterestLine } from '@/lib/gstr9/autoInterest';
 import { portalAllowed } from '@/lib/device';
-import { noPortalLinkToast } from '@/lib/portalLinkToast';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { rupees, sumTax } from '../overview/steps';
-import { useExtensionBridge } from '../portal/useExtensionBridge';
+import { useAnnualPull } from '../portal/annualPullContext';
 import { useWorkspace } from '../WorkspaceContext';
 import { InterestOverrideControls } from './InterestOverrideControls';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 
-/** What of the interest working a pull would settle, as the jobs of one portal login. */
+/** What of the interest working a pull would settle. */
 export function useInterestPull() {
-  const { client, workings: w } = useWorkspace();
-  const bridge = useExtensionBridge(client.id);
+  const { workings: w } = useWorkspace();
+  const pull = useAnnualPull();
   const m = w.payables.autoInterest?.missing;
-  const jobs = m ? [
-    { mode: 'gstr3b_pull', period_months: m.returns, label: `GSTR-3B of ${m.returns.length} month(s)` },
-    { mode: 'cashledger', period_months: m.cash, label: `Cash ledger of ${m.cash.length} month(s)` },
-    { mode: 'creditledgertxn', period_months: m.credit, label: `Credit ledger of ${m.credit.length} month(s)` },
-  ].filter((j) => j.period_months.length) : [];
-  const start = () => {
-    if (!jobs.length) return;
-    if (!bridge.ready) { noPortalLinkToast('pull from the portal'); return; }
-    const [first, ...queue] = jobs;
-    bridge.start({ ...first, period_month: first.period_months[0], ...(queue.length ? { queue } : {}) }, (ok, err) => (ok
-      ? toast.success('A GST portal tab is opening. Type the CAPTCHA there once; the interest is worked again as each month lands.')
-      : toast.error(`Could not start the pull: ${err || 'the extension did not answer'}`)));
-  };
-  return { jobs, start };
+  const all: Array<{ key: PullKey; period_months: string[]; label: string }> = m ? [
+    { key: 'gstr3b', period_months: m.returns, label: `GSTR-3B of ${m.returns.length} month(s)` },
+    { key: 'cash', period_months: m.cash, label: `Cash ledger of ${m.cash.length} month(s)` },
+    { key: 'credit', period_months: m.credit, label: `Credit ledger of ${m.credit.length} month(s)` },
+  ] : [];
+  const jobs = all.filter((j) => j.period_months.length);
+  return { jobs, start: () => pull?.open(jobs.map((j) => j.key)) };
 }
 
 /** Interest the working found but does not add: it waits for a pull, or the working was locked before. */

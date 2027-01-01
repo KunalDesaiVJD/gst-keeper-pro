@@ -1,22 +1,15 @@
-import React, { useState } from 'react';
-import { toast } from 'sonner';
+import React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { compareVersions } from '@/lib/extensionVersion';
-import { anyGap, periodWord, periodsOfFy, nextFyAmendPeriods, type BridgeRow, type BridgeTotalRow } from '@/lib/gstr9/portalBridge';
+import { anyGap, periodWord, type BridgeRow, type BridgeTotalRow } from '@/lib/gstr9/portalBridge';
 import type { ValTax } from '@/lib/gstr9/types';
 import { Money, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
-import type { PullBridge } from './Gstr9Section';
 import { BridgeHints } from './BridgeHints';
 import { bridgeQueryKey, usePortalBridge } from './usePortalBridge';
-import { noPortalLinkToast } from '@/lib/portalLinkToast';
-
-/** gstr1_full_pull (0.19.1) reads every section of a month; gstr1a_pull is 0.21.4's. */
-const G1_MIN = '0.19.1';
-const G1A_MIN = '0.21.4';
+import { useAnnualPull } from './annualPullContext';
 
 type PullKind = 'g1' | 'g1next' | 'g1a';
 const PULL_LABEL: Record<PullKind, string> = { g1: 'GSTR-1 of this FY', g1next: 'GSTR-1 of next FY, April to November', g1a: 'GSTR-1A figures' };
@@ -38,39 +31,14 @@ const td = 'border-b border-r px-2 py-1 text-right align-top tabular-nums whites
  * portal's own filed GSTR-1, GSTR-1A and GSTR-3B, with the likely cause of each gap.
  * Hints only (docs/GSTR9_9C_WORKINGS.md §18): no figure of the working is changed here.
  */
-export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: ext }) => {
-  const { client, financialYear, readOnly } = useWorkspace();
+export const PortalBridgeSection: React.FC = () => {
+  const { client, financialYear } = useWorkspace();
+  const pull = useAnnualPull();
   const { bridge, loading, error, refetch } = usePortalBridge();
   const qc = useQueryClient();
-  const [ask, setAsk] = useState<PullKind | null>(null);
 
   if (loading) return <p className="px-1 text-xs text-muted-foreground">Reading the pulled GSTR-1 and GSTR-1A…</p>;
   if (error || !bridge) return <Note tone="warn">Could not read the pulled GSTR-1 / GSTR-1A: {error ?? 'unknown error'}.</Note>;
-
-  const fyPeriods = periodsOfFy(financialYear);
-  const nextPeriods = nextFyAmendPeriods(financialYear);
-  // GSTR-1A exists from July 2024.
-  const g1aPeriods = fyPeriods.filter((p) => Number(p.slice(3)) * 100 + Number(p.slice(0, 2)) >= 202407);
-  const plan: Record<PullKind, { all: string[]; missing: string[]; mode: string; min: string }> = {
-    g1: { all: fyPeriods, missing: bridge.g1Missing, mode: 'gstr1_full_pull', min: G1_MIN },
-    g1next: { all: nextPeriods, missing: bridge.g1NextMissing, mode: 'gstr1_full_pull', min: G1_MIN },
-    g1a: { all: g1aPeriods, missing: g1aPeriods.filter((p) => !bridge.g1aFiled.some((x) => x.period === p && x.figures)), mode: 'gstr1a_pull', min: G1A_MIN },
-  };
-
-  const start = (kind: PullKind, periods: string[]) => {
-    setAsk(null);
-    if (!periods.length) return;
-    const p = plan[kind];
-    if (!ext.ready) { noPortalLinkToast('pull from the portal'); return; }
-    if (!ext.version || compareVersions(ext.version, p.min) < 0) {
-      toast.error(`Extension ${ext.version ? `v${ext.version}` : '(an old version)'} cannot pull ${PULL_LABEL[kind]}. Update it to v${p.min} or later (chrome://extensions → Reload).`);
-      return;
-    }
-    ext.start({ mode: p.mode, period_month: periods[0], period_months: periods }, (ok, err) => {
-      if (ok) toast.success(`A GST portal tab is opening for ${PULL_LABEL[kind]} (${periods.length} month${periods.length === 1 ? '' : 's'}). Use Refresh here when it finishes.`);
-      else toast.error(`Could not start the pull: ${err || 'the extension did not answer'}`);
-    });
-  };
 
   const refresh = () => { void qc.invalidateQueries({ queryKey: bridgeQueryKey(client.id, financialYear) }); refetch(); };
 
@@ -94,8 +62,8 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
               <button
                 key={c.kind}
                 type="button"
-                disabled={readOnly}
-                onClick={() => setAsk(c.kind)}
+                disabled={!pull}
+                onClick={() => pull?.open([c.kind === 'g1a' ? 'gstr1a' : 'gstr1'])}
                 title={`Pull ${PULL_LABEL[c.kind]}`}
                 className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]', c.ok ? 'border-success/40 text-success-strong' : 'border-warning/50 text-foreground')}
               >
@@ -108,20 +76,6 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
           </div>
         }
       >
-        {ask && (
-          <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
-            <p className="font-semibold">Pull {PULL_LABEL[ask]}?</p>
-            <p className="mt-0.5 text-muted-foreground">
-              Held: {plan[ask].all.filter((p) => !plan[ask].missing.includes(p)).map(periodWord).join(', ') || 'none'}. Missing: {plan[ask].missing.map(periodWord).join(', ') || 'none'}.
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              <Button size="sm" className="h-7 text-xs" disabled={!plan[ask].missing.length} onClick={() => start(ask, plan[ask].missing)}>Fetch missing ({plan[ask].missing.length})</Button>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => start(ask, plan[ask].all)}>Re-pull all ({plan[ask].all.length})</Button>
-              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAsk(null)}>Cancel</Button>
-            </div>
-          </div>
-        )}
-
         <BridgeHints tab="portal" />
 
         <div className="overflow-x-auto rounded-md border">

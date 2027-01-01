@@ -8,9 +8,9 @@ import { fmtWhen } from '@/lib/gstr9/portalImport';
 import { Note, OpenDifferences } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { Gstr9Section } from '../portal/Gstr9Section';
-import { useExtensionBridge } from '../portal/useExtensionBridge';
+import { AnnualPullButton } from '../portal/AnnualPullDialog';
+import { useAnnualPull } from '../portal/annualPullContext';
 import { Gstr3bSection } from '../portal/Gstr3bSection';
-import type { Gstr3bPullLink } from '../portal/Gstr3bSection';
 import { PortalBridgeSection } from '../portal/PortalBridgeSection';
 import { BooksSection } from '../books/BooksSection';
 import { PrepareSection } from '../books/PrepareSection';
@@ -37,10 +37,8 @@ type TabKey = (typeof TABS)[number];
  * reads the portal's filed GSTR-1 / GSTR-1A for hints only (§18).
  */
 const PortalStep: React.FC = () => {
-  const { client, docs, isStaff } = useWorkspace();
-  const bridge = useExtensionBridge(client.id);
-  // The GSTR-9 Pull queues the year's GSTR-3B behind it and lets the 3B section wait for them (19 Dec 2026).
-  const g3bLink = useRef<Gstr3bPullLink | null>(null);
+  const { docs, isStaff } = useWorkspace();
+  const pull = useAnnualPull();
   const portal = docs.portal;
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get(TAB_PARAM);
@@ -72,7 +70,7 @@ const PortalStep: React.FC = () => {
 
       {/*
         Both sections stay mounted (forceMount) and the inactive one is only hidden: each keeps its own
-        pull-polling timer and import preview, which must survive switching tabs while a pull is running.
+        import preview, which must survive switching tabs.
       */}
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList
@@ -83,11 +81,11 @@ const PortalStep: React.FC = () => {
               <span title="Kept on every re-import unless ticked in the preview">
                 <span className="font-medium text-foreground tabular-nums">{typed}</span> figure{typed === 1 ? '' : 's'} typed by hand
               </span>
-              {bridge.ready ? (
+              {pull?.ready ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/5 px-2 py-0.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-success-strong" aria-hidden="true" />
                   <span className="font-medium text-foreground">Extension connected</span>
-                  {bridge.version ? `v${bridge.version}` : 'ready to pull'}
+                  {pull.version ? `v${pull.version}` : 'ready to pull'}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5" title="The browser extension is needed for Pull; Upload and typing work without it">
@@ -95,6 +93,7 @@ const PortalStep: React.FC = () => {
                   <span className="font-medium text-foreground">Extension not detected</span>— needed for Pull only
                 </span>
               )}
+              <AnnualPullButton className="h-8" title="One portal login for everything GSTR-9 / 9C needs: GSTR-9 with HSN, last year's filed returns, GSTR-3B, both ledgers, GSTR-2B, Table 8A, DRC-03, refunds, the statements and GSTR-1" />
             </div>
           }
         >
@@ -119,13 +118,13 @@ const PortalStep: React.FC = () => {
         </StepTabsList>
 
         <TabsContent value="gstr9" forceMount className="data-[state=inactive]:hidden">
-          <Gstr9Section bridge={bridge} g3b={g3bLink} />
+          <Gstr9Section />
         </TabsContent>
         <TabsContent value="gstr3b" forceMount className="data-[state=inactive]:hidden">
-          <Gstr3bSection bridge={bridge} linkRef={g3bLink} />
+          <Gstr3bSection />
         </TabsContent>
         <TabsContent value="bridge">
-          <PortalBridgeSection bridge={bridge} />
+          <PortalBridgeSection />
         </TabsContent>
         {/* Stays mounted once opened: a read under way must survive switching tabs. */}
         {isStaff && (tab === 'books' || booksOpened.current) && (

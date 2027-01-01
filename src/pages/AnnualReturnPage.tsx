@@ -1,4 +1,5 @@
 import { HelpProvider, useHelp } from '@/components/gstr9/help/HelpProvider';
+import { AnnualPullProvider } from '@/components/gstr9/portal/AnnualPullProvider';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText } from 'lucide-react';
@@ -217,7 +218,7 @@ const AnnualReturnPage: React.FC = () => {
         </Card>
       ) : (
         <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-          <HelpProvider><Workspace pickers={<>{clientPicker}{fyPicker}</>} /></HelpProvider>
+          <AnnualPullProvider><HelpProvider><Workspace pickers={<>{clientPicker}{fyPicker}</>} /></HelpProvider></AnnualPullProvider>
         </WorkspaceProvider>
       )}
     </div>
