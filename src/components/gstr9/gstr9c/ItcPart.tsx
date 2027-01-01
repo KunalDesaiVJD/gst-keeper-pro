@@ -144,12 +144,6 @@ export const Table12Card: React.FC = () => {
           : '12B is the Last Year Effect less 6A1 and 12C is GSTR-9 Table 13.'}
       </Note>
       {I.net12C && <Note tone="info">12C here: {I.net12C}.</Note>}
-      {I.reclaimIn13 && (
-        <Note tone="info">
-          Check 12C: {headsText(I.reclaimIn13)} of Table 13 may be ITC suspended this year and reclaimed next year. 12A is already after that reversal, so 12C takes it off again and 12F rises by it.
-          If so, give that as the reason in Table 13.
-        </Note>
-      )}
       <ReasonsBox field="t13Reasons" code="13" title="Reasons for un-reconciled difference in ITC" diffKey="gstr9c.12F" />
       <div className="flex justify-end"><Rule4243ReasonButton field="t13Reasons" /></div>
     </SectionCard>

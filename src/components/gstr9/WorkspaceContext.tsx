@@ -29,6 +29,7 @@ import { isItcStop, itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor, c9KnownLegacyFor } from '@/lib/gstr9/c9Itc12';
+import { c9RemarkLegacyFor, remarkStop } from '@/lib/gstr9/remarkRules';
 import { t8ImportLegacyFor } from '@/lib/gstr9/table8Imports';
 import { t8LapsedLegacyFor } from '@/lib/gstr9/table8Lapsed';
 import { rowsAsLocked, type RowSources } from '@/lib/gstr9/rightRows';
@@ -403,6 +404,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const carpetLegacy = carpetLegacyFor(period);
   const carpetBooksLegacy = carpetBooksLegacyFor(period);
   const c9KnownLegacy = c9KnownLegacyFor(period);
+  const c9RemarkLegacy = c9RemarkLegacyFor(period);
   const noItcLegacy = noItcLegacyFor(period);
   const partialItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'PARTIAL_ITC';
   const payDrc03Legacy = payDrc03LegacyFor(period);
@@ -426,8 +428,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   // Interest found by itself (1 Jan 2027): a working locked before shows it beside its payable, not in it.
   const interestAutoLegacy = interestAutoLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, c9RemarkLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, c9RemarkLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo, interestSrc, interestOverrides, interestAutoLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -960,7 +962,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     const ready = !!opts?.ready || assistantWrote(text) || (!!old?.ready && sameReason(old.text, text));
     // The same words typed twice for the same money before the remark was shared: changing one changes the other.
     const twins = !text.trim() || sameReason(old?.text, text) || !w ? []
-      : opts?.twins ? w.diffs.filter((x) => opts.twins!.includes(x.key)) : twinLines(w.diffs, lineKey, w.tolerance, ready);
+      : (opts?.twins ? w.diffs.filter((x) => opts.twins!.includes(x.key)) : twinLines(w.diffs, lineKey, w.tolerance, ready))
+        // Words that are right on a GSTR-9 line but never a GSTR-9C remark stay off its twin there (docs §84).
+        .filter((x) => !remarkStop(x.key, text, financialYear));
     update('justifications', (j) => {
       const lines = { ...j.lines };
       const stamp = { by: userName, at: new Date().toISOString() };
@@ -987,7 +991,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         update('gstr9c', (doc) => ({ ...doc, [field]: text }), { action: text.trim() ? 'Reason written' : 'Reason cleared' });
       }
     });
-  }, [update, userName]);
+  }, [update, userName, financialYear]);
 
   /** The period (with the payables snapshot) and the figure changes since sign-off, fresh. */
   const refreshSignoff = useCallback(async () => {

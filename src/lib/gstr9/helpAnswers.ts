@@ -392,7 +392,7 @@ function fromPeople(x: AnswerInput, d: DiffLine): HelpFix[] {
   };
   if (d.open && old && !(nine && d.justification?.ready)) tryText('keep', table && typed && !sameReason(typed, old) ? `Keep the words on ${table.line}` : d.stale ? 'Keep this remark for the new figure' : 'Use this remark', old, 'It still says why these figures differ.');
   if (d.open && typed) tryText('keep-table', old ? `Keep the words in Table ${table!.table}` : `Use the words in Table ${table!.table}`, typed, 'It says why these figures differ.');
-  sameAmountRemarks(x.workings.diffs, d, x.workings.tolerance).forEach((o) => {
+  sameAmountRemarks(x.workings.diffs, d, x.workings.tolerance, x.workings.ctx.financialYear).forEach((o) => {
     const by = x.workings.diffs.find((l) => l.key === o.key)?.justification;
     if (nine && by?.ready) return;
     tryText(`from.${o.key}`, `Use the remark on ${o.label}`, o.text, 'It is the same matter.');

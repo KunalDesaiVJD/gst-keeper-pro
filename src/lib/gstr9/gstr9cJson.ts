@@ -23,6 +23,8 @@ import type { Gstr9cDoc, RateWiseRow, Tax, ValTax } from './types';
 import { hsnCheck } from './hsnCheck';
 import { partVGap } from './c9Additional';
 import { blanksWhy } from './remarkBlanks';
+import { GSTR9C_LINKED_REASONS } from './linkedReasons';
+import { checkRemark, type RemarkTable } from './remarkRules';
 import { cleanReasonText, REASON_CHAR, REASON_CHARS_REGEX } from './reasonText';
 
 export const GSTR9C_UTILITY_VERSION = '2.9';
@@ -339,6 +341,11 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   };
 
   // ------------------------------------------------------------ Reasons (ValidateFunc_Reasons + HashChk*)
+  const given = (table: string): string => {
+    const f = Object.values(GSTR9C_LINKED_REASONS).find((x) => x.table === table)?.field;
+    return f ? (doc[f]?.trim() ? doc[f]! : W.sharedReasons[f] ?? '') : '';
+  };
+  const reportedOn = (key: string): string | undefined => workings.diffs.find((d) => d.key === key)?.explained?.reported;
   const reasons = (table: string, text: string | null | undefined): Reasons | undefined => {
     const lines = reasonLines(text);
     if (!lines.length) return undefined;
@@ -348,6 +355,8 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     });
     const blank = blanksWhy(text);
     if (blank) err(table, 'BLANK', `Table ${table}: ${blank}`);
+    // What a remark may not say (remarkRules.ts, docs §84): read in the words a person gave, never in the working's own.
+    checkRemark(table as RemarkTable, given(table), fy).forEach((x) => (x.level === 'stop' ? err : warn)(table, 'REMARK', `Table ${table}: "${x.words}". ${x.why}`));
     const rows = reasonRows(text);
     if (rows.length > lines.length) {
       warn(table, 'REASONSPLIT', `Table ${table}: a reason longer than ${PORTAL_REASON_LINE.toLocaleString('en-IN')} characters is written over ${rows.length} rows (RSN1 to RSN${rows.length}), split between sentences. The text is unchanged.`);
@@ -358,7 +367,11 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     if (rows.length > REASON_ROWS) err(table, 'EM1', `Table ${table}: the form takes at most ${REASON_ROWS} reasons; these need ${rows.length}. Shorten them.`);
     return { rsn: rows.slice(0, REASON_ROWS).map((l, i) => ({ number: `RSN${i + 1}`, desc: l })) };
   };
-  const needsReason = (table: string, line: string, diff: number, text: string | null | undefined) => {
+  const needsReason = (table: string, line: string, diff: number, text: string | null | undefined, reported?: string) => {
+    if (reported && Math.abs(diff) > tol + 1e-9 && !reasonLines(text).length) {
+      warn(table, 'REASON', `${line} is ${diff.toFixed(2)} and Table ${table} is left blank on purpose: ${reported} The utility does not stop on this.`);
+      return;
+    }
     if (Math.abs(diff) > tol + 1e-9 && !reasonLines(text).length) {
       warn(table, 'REASON', `${line} is ${diff.toFixed(2)} and Table ${table} gives no reason. The utility does not stop on this, but the form asks for the reasons.`);
     }
@@ -495,7 +508,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const F12 = r2(E12 - D12); // =H10-H9
   tie('12', '12D', D12, totalOf(W.t12.D));
   tie('12', '12F', F12, totalOf(W.t12.F));
-  needsReason('13', '12F (un-reconciled ITC)', F12, W.t13Reasons);
+  needsReason('13', '12F (un-reconciled ITC)', F12, W.t13Reasons, reportedOn('gstr9c.12F'));
   const table12: Gstr9cAuditedData['table12'] = {
     itc_avail: A12, itc_book_earl: B12, itc_book_curr: C12, itc_avail_audited: D12, itc_claim: E12, unrec_itc: F12,
   };
@@ -519,7 +532,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const T14 = r2(S14 - R14); // =H24-H23
   tie('14', '14R', R14, totalOf(W.t14.R));
   tie('14', '14T', T14, totalOf(W.t14.T));
-  needsReason('15', '14T (un-reconciled ITC by expense head)', T14, t15Text);
+  needsReason('15', '14T (un-reconciled ITC by expense head)', T14, t15Text, reportedOn('gstr9c.14T'));
   // Always written, nil included: the utility writes tot_elig_itc / itc_claim / unrec_itc even with no
   // expense row, and the portal refused our file without table14 (RT-SCVU101, 2 Dec 2026).
   const table14: Gstr9cAuditedData['table14'] = {

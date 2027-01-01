@@ -12,6 +12,7 @@ import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
 import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
 import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
+import { RemarkGuideNote, RemarkRulesNote } from '../remarks/RemarkRules';
 import { JustifyControl, useDiffLine } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { HEAD_ORDER, headsText } from './formLines';
@@ -79,6 +80,11 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           <span className="font-medium">Written by the working: </span>{auto}
         </div>
       )}
+      {d?.explained?.reported && (
+        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
+          <span className="font-medium">No remark needed: </span>{d.explained.reported}
+        </div>
+      )}
       {differ ? (
         <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs">
           <p className="font-medium text-destructive-strong">
@@ -117,8 +123,8 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           id={id}
           value={value}
           rows={2}
-          className={cn('min-h-[3.25rem]', required && 'border-destructive/60 focus-visible:ring-destructive/40')}
-          aria-invalid={required || undefined}
+          className={cn('min-h-[3.25rem]', (required || d?.stopped) && 'border-destructive/60 focus-visible:ring-destructive/40')}
+          aria-invalid={required || !!d?.stopped || undefined}
           aria-describedby={required ? `${id}-req` : undefined}
           disabled={readOnly}
           placeholder={readOnly ? '' : auto ? `Reason for the rest of ${line}, as it should read in the filed GSTR-9C` : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
@@ -129,6 +135,8 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
       )}
       {/* Reads the text only: what is typed goes to the filed GSTR-9C exactly as it stands. */}
       {d && !differ && <RemarkTallyNote line={d} remark={value} />}
+      {d && <RemarkRulesNote lineKey={d.key} remark={differ ? `${just}\n${value}` : value} onTakeOut={readOnly || differ || effectApplied ? undefined : write} />}
+      {d && !readOnly && !shared && !(autoOnly && !value.trim()) && <RemarkGuideNote lineKey={d.key} />}
       {blanksWhy(value) && <p role="status" className="text-[11px] leading-snug text-destructive-strong">{blanksWhy(value)}</p>}
       {required && (
         <p id={`${id}-req`} className="text-[11px] leading-snug text-destructive-strong">

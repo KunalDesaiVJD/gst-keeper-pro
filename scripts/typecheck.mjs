@@ -109,6 +109,16 @@ if (annualExport.status !== 0) {
 }
 console.log('verify-gstr9-export-complete: OK');
 
+// this FY's ITC claimed next FY is never a GSTR-9C remark (docs/GSTR9_9C_WORKINGS.md §84)
+const remarkRules = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9c-remark-rules.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (remarkRules.status !== 0) {
+  process.stdout.write(remarkRules.stdout ?? '');
+  process.stderr.write(remarkRules.stderr ?? '');
+  console.error('typecheck: FAILED — a GSTR-9C remark may say what the form already reports elsewhere (src/lib/gstr9/remarkRules.ts, docs §84).');
+  process.exit(1);
+}
+console.log('verify-gstr9c-remark-rules: OK');
+
 const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(phoneCov.stdout ?? '');
 process.stderr.write(phoneCov.stderr ?? '');

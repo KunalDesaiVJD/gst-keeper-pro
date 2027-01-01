@@ -37,6 +37,7 @@ import {
   type PayableSideWorking,
   type StepKey,
   type Workings,
+  explainedWords,
 } from '../engine';
 import { tallyLine, tallyNeedsLook } from '../remarkTally';
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
@@ -54,6 +55,7 @@ import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
 import { isYearTotalLine, splitWords } from '../bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from '../linkedReasons';
+import { checkRemark, remarkTableOf } from '../remarkRules';
 import { sharedOnPaper } from '../sharedRemarks';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
@@ -1704,7 +1706,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, markReady(d.key, j), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
+      d.bvp?.autoOffset ?? [explainedWords(d), d.bvp?.said, markReady(d.key, j), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
         (!j?.text?.trim() || d.shared?.closes) && !d.bvp?.said ? sharedOnPaper(d.shared, readyBehind(c.docs.justifications?.lines ?? {}, d) ? READY_SHARED : '', true) : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
@@ -2124,6 +2126,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   const self = (anchor: string): SheetLink => ({ sheet: 'D2 GSTR-9C', anchor, col: 't' });
   /** Part B of Sales, first ledger of the first nature that has one (GSTR-9C 7B–7D1 default to the natures' net). */
   const partB = (...natures: string[]) => linkTo(c, 't', ...natures.map((n) => `B1.partB.net.${n}`), 'B1.partB');
+  const reported = (key: string) => w.diffs.find((x) => x.key === key)?.explained?.reported ?? '';
   const reasons = (code: string, title: string, text: string | undefined, diffKey: string) => {
     p.h3(title, code);
     const r = p.table([], { plain: true });
@@ -2134,6 +2137,10 @@ function gstr9c(c: Ctx): WorkingPaper {
     const field = GSTR9C_LINKED_REASONS[diffKey]?.field;
     const shared = field ? W.sharedReasons[field] : '';
     r.data('', { v: typed || shared || '—', span: 7 });
+    // What 12C already reports is not a remark (docs §84): said here for the reader, never in the filed table.
+    if (reported(diffKey)) r.data('', { v: `No remark needed: ${reported(diffKey)}`, span: 7, italic: true, muted: true });
+    const table = remarkTableOf(diffKey);
+    (table ? checkRemark(table, [docs.gstr9c[field!], shared, just(diffKey)].filter(Boolean).join('\n'), w.ctx.financialYear) : []).forEach((x) => r.data('', { v: `${x.level === 'stop' ? 'Not accepted in this table' : 'To check'}: “${x.words}”. ${x.why}`, span: 7, ...(x.level === 'stop' ? { fill: 'bad' as const } : { italic: true, muted: true }) }));
     // The table read from elsewhere is that remark already.
     const j = shared && (!typed || typed.includes(shared)) ? '' : just(diffKey);
     if (j && !(text ?? '').includes(j)) r.data('', { v: `Justification recorded on the difference line: ${j}`, span: 7, italic: true, muted: true });
@@ -2213,7 +2220,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C') ?? (W.itc12.from.C === 'filed' ? 'portal' : undefined), false, over12('C') || W.itc12.from.C === 'filed' || W.itc12.net12C ? undefined : from('D1.10–13.13')), W.itc12.net12C ?? '');
   t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vtTot(W.t12.D, undefined, false));
   t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t12.E, 'portal', false) : vtTot(W.t12.E, undefined, false, from('D1.7.J'))));
-  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), [W.itc12.autoReason, just('gstr9c.12F')].filter(Boolean).join(' '));
+  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), [W.itc12.autoReason, reported('gstr9c.12F'), just('gstr9c.12F')].filter(Boolean).join(' '));
   reasons('13', 'Reasons for un-reconciled difference in ITC', W.t13Reasons, 'gstr9c.12F');
 
   p.h3('Reconciliation of ITC declared in annual return (GSTR-9) with ITC availed on expenses as per audited annual financial statement or books of account', '14');
@@ -2223,7 +2230,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   t14.total('14R', 'Total amount of eligible ITC availed', ...vtTot(W.t14.R, undefined, true, from('C3.R')));
   t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t14.S, 'portal', false) : vtTot(W.t14.S, undefined, false, from('D1.7.J'))));
   // 14T is S − R, the sign C3's T (R − S) reverses: computed here, not linked.
-  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), [W.t14.autoReason, just('gstr9c.14T')].filter(Boolean).join(' '));
+  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), [W.t14.autoReason, reported('gstr9c.14T'), just('gstr9c.14T')].filter(Boolean).join(' '));
   reasons('15', 'Reasons for un-reconciled difference in ITC', W.t15Reasons, 'gstr9c.14T');
 
   p.h3('Tax payable on un-reconciled difference in ITC (due to reasons specified in Tables 13 and 15 above)', '16');

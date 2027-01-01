@@ -1230,6 +1230,8 @@ export interface WorkspaceContext {
   carpetBooksLegacy?: boolean;
   /** Locked before C9_KNOWN_FROM (c9Itc12.ts): GSTR-9C 12F and 14T keep the reasons as reviewed. */
   c9KnownLegacy?: boolean;
+  /** Locked before the rules on what a GSTR-9C remark may say (remarkRules.ts, docs §84): its remarks do not open a line again. */
+  c9RemarkLegacy?: boolean;
   /** Locked before NO_ITC_FROM (noItcBuilder.ts): a no-ITC builder's figures stay as reviewed. */
   noItcLegacy?: boolean;
   /**
