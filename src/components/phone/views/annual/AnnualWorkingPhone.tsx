@@ -419,7 +419,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   const zero = zeroRateRows(docs.sales);
   const misnamed = misnamedNonGst(docs.sales);
   const rowSays = rowMessages(w.itc.rows).filter((m) => m.step === step);
-  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.shared?.closes || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
+  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.shared?.closes || d.open || d.mustTie || isYearTotalLine(d.key) || ((d.optional || !!d.explained?.mayWrite) && !isSolved(d, w.tolerance))));
   const [pick, setPick] = useState<DiffLine | null>(null);
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>

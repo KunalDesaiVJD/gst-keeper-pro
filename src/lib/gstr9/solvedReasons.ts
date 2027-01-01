@@ -33,8 +33,8 @@ const magOf = (v: Partial<ValTax>, line: Pick<Line, 'hasTax' | 'hasTaxable'>): n
   line.hasTaxable ? Math.abs(Number(v.t) || 0) : 0,
 );
 
-/** The line's own difference is nil or within the tolerance on every head that counts. */
-export const isSolved = (line: Line, tolerance: number): boolean => magOf(line.explained?.residual ?? line.diff, line) <= tolerance + EPS;
+/** The line's own difference is nil or within the tolerance on every head that counts. On 14T the part a remark may name counts too. */
+export const isSolved = (line: Line, tolerance: number): boolean => magOf(line.explained?.mayWrite ?? line.explained?.residual ?? line.diff, line) <= tolerance + EPS;
 
 /** The reason's effect stands in Table 10, 11, 12 or 13: the table, else null. */
 export function heldByEffect(j: Pick<Justification, 'effect'> | null | undefined): string | null {

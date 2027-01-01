@@ -345,7 +345,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     const f = Object.values(GSTR9C_LINKED_REASONS).find((x) => x.table === table)?.field;
     return f ? (doc[f]?.trim() ? doc[f]! : W.sharedReasons[f] ?? '') : '';
   };
-  const reportedOn = (key: string): string | undefined => workings.diffs.find((d) => d.key === key)?.explained?.reported;
+  const reportedOn = (key: string) => workings.diffs.find((d) => d.key === key)?.explained;
   const reasons = (table: string, text: string | null | undefined): Reasons | undefined => {
     const lines = reasonLines(text);
     if (!lines.length) return undefined;
@@ -367,9 +367,9 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     if (rows.length > REASON_ROWS) err(table, 'EM1', `Table ${table}: the form takes at most ${REASON_ROWS} reasons; these need ${rows.length}. Shorten them.`);
     return { rsn: rows.slice(0, REASON_ROWS).map((l, i) => ({ number: `RSN${i + 1}`, desc: l })) };
   };
-  const needsReason = (table: string, line: string, diff: number, text: string | null | undefined, reported?: string) => {
-    if (reported && Math.abs(diff) > tol + 1e-9 && !reasonLines(text).length) {
-      warn(table, 'REASON', `${line} is ${diff.toFixed(2)} and Table ${table} is left blank on purpose: ${reported} The utility does not stop on this.`);
+  const needsReason = (table: string, line: string, diff: number, text: string | null | undefined, explained?: { reported?: string }) => {
+    if (explained?.reported && Math.abs(diff) > tol + 1e-9 && !reasonLines(text).length) {
+      warn(table, 'REASON', `${line} is ${diff.toFixed(2)} and Table ${table} is left blank on purpose: ${explained.reported} The utility does not stop on this.`);
       return;
     }
     if (Math.abs(diff) > tol + 1e-9 && !reasonLines(text).length) {

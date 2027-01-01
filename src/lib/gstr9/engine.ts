@@ -266,10 +266,11 @@ export interface DiffLine {
   /**
    * 12F only (c9Itc12.ts): the part of the difference the form itself makes (12B), with the reason the working
    * writes in Table 13. Only `residual` is judged, justified or solved; `diff` stays the form's figure.
-   * `reported` (12F, 14T): the part 12C already reports, which is never a remark (remarkRules.ts, docs §84). It is said
-   * on screen and in the working papers, never in Table 13 or 15.
+   * `reported` (12F, 14T): the part 12C already reports, for which no remark is asked (remarkRules.ts, docs §84). It is
+   * said on screen and in the working papers, never written in Table 13 or 15 by the working.
+   * `mayWrite` (14T): what a person may still give a remark for, that part included; the remark stays while this differs.
    */
-  explained?: { text: string; residual: ValTax; reported?: string };
+  explained?: { text: string; residual: ValTax; reported?: string; mayWrite?: ValTax };
   /** The remark holds what the rules keep out of a GSTR-9C remark (remarkRules.ts, docs §84): why. The line stays open. */
   stopped?: string;
   /** 12F only: ITC the form has already taken off on a row of its own (12C), so a remark on what is left must not name it. */
@@ -2164,8 +2165,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const c12Left = isRest(c12Named) ? subT(c12Named, residual) : c12Named;
   const c15Auto = [...c15Known, isRest(c14Named) ? restText : null].filter(Boolean).join('\n') || null;
   const c14Left = isRest(c14Named) ? subT(c14Named, residual) : c14Named;
-  // POSITION (1 Jan 2027, Kunal; remarkRules.ts, docs §84): this FY's ITC claimed or reversed next FY is 12C and is never
-  // a remark, so the part of 12F and 14T that is 12C asks for none and nothing is filed in Tables 13 and 15 for it.
+  // POSITION (1 Jan 2027, Kunal; remarkRules.ts, docs §84): this FY's ITC claimed or reversed next FY is 12C, so the
+  // part of 12F and 14T that is 12C asks for no remark and the working files nothing for it. On 12F a remark may not
+  // name it; on 14T, which has no row for it, a person may.
   const said12F = noItc ? null : reportedIn12F(c12Left, c12C, next12C.t13, suspendedNet, ctx.financialYear);
   const said14T = noItc ? null : reportedIn14(c14Left, c12C, ctx.financialYear);
 
@@ -3013,7 +3015,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // justification recorded against the old sign still stands, see `legacyFlip`).
   if (!ctx.no9c) push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
-    ...(c15Auto || said14T ? { explained: { text: c15Auto ?? '', residual: withT(0, said14T ? addT(c14Left, said14T.part) : c14Left), ...(said14T ? { reported: said14T.text } : {}) } } : {}),
+    ...(c15Auto || said14T ? { explained: { text: c15Auto ?? '', residual: withT(0, said14T ? addT(c14Left, said14T.part) : c14Left), ...(said14T ? { reported: said14T.text, mayWrite: withT(0, c14Left) } : {}) } } : {}),
   });
 
   // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
@@ -3021,7 +3023,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
   if (!bvpLegacy) shareRemarks(diffs, {
     tolerance: tol,
-    // "Claimed next FY, Table 13" is right on a GSTR-9 line and never goes to a GSTR-9C one (docs §84).
+    // "Claimed next FY, Table 13" is right on a GSTR-9 line and never goes to a GSTR-9C one but 14T (docs §84).
     stopped: (key, text) => !ctx.c9RemarkLegacy && !!remarkStop(key, text, ctx.financialYear),
     tableText: (key) => { const f = GSTR9C_LINKED_REASONS[key]?.field; return f ? C[f] ?? '' : ''; },
     check: (d, j) => {

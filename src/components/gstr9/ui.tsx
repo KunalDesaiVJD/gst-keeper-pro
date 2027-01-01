@@ -546,7 +546,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   };
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
-  const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
+  const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || !!d.explained.mayWrite || d.requiresReason || !!text);
   const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts, workings.tolerance);
   /** Why Save is off, in words beside it. */
   const saveWhy = (!draft.trim() ? null : remarkStop(d.key, draft, financialYear) ? 'This remark is not accepted on GSTR-9C.' : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
@@ -645,7 +645,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <Note tone="info">{lastYearItcNote(workings.dti)}</Note>}
         {d.explained && (
           <Note tone="info">
-            {explainedWords(d)} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
+            {explainedWords(d)} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : d.explained.mayWrite ? '' : 'Nothing else to explain.'}
           </Note>
         )}
         {d.optional && !d.open && (
@@ -798,7 +798,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </div>
         )}
         {/* Nothing left to explain (12B in 12F): no reason to type. */}
-        {!(d.explained && !d.requiresReason && !text && !ownWords) && !served && (<>
+        {!(d.explained && !d.explained.mayWrite && !d.requiresReason && !text && !ownWords) && !served && (<>
         {linked && (d.remarkDiffers ? (
           <Note tone="warn">
             Table {linked.table} says something else: &ldquo;{(docs.gstr9c[linked.field] ?? '').trim()}&rdquo;. One matter has one remark, so saving here makes Table {linked.table} read this reason too (or choose on the Table {linked.table} box).

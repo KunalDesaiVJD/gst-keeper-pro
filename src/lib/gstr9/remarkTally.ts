@@ -508,7 +508,7 @@ export const tallyNeedsLook = (t: RemarkTally | null | undefined): boolean => !!
 /** What a difference line needs for its tally: its own figures, or what is left of them to explain. */
 export interface TallySource extends TallyLine {
   key: string;
-  explained?: { residual: ValTax };
+  explained?: { residual: ValTax; mayWrite?: ValTax };
   bvp?: { residual: ValTax; covered: boolean; autoOffset?: string; askedOn?: string };
   justification: { text: string } | null;
 }
@@ -537,6 +537,9 @@ function readLine(d: TallySource, tolerance: number, text: string | undefined): 
   const whole = tallyRemark(text, line(d.diff), tolerance);
   if (!rest) return whole;
   const part = tallyRemark(text, line(rest), tolerance);
+  // 14T: the remark may name the ITC claimed next FY too, which is not asked for (docs §84).
+  const may = d.explained?.mayWrite && part?.status !== 'tallies' ? tallyRemark(text, line(d.explained.mayWrite), tolerance) : null;
+  if (may && (may.status === 'tallies' || !part)) return may;
   if (!part) return whole?.status === 'tallies' ? whole : null;
   return part.status !== 'tallies' && whole?.status === 'tallies' ? whole : part;
 }
