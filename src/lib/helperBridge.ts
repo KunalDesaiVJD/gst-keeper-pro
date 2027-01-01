@@ -54,6 +54,9 @@ let lastConnectedAt = 0;
 const RECONNECT_GRACE_MS = 8_000;
 let extensionVersion: string | null = null;
 let helperAppVersion: string | null = null;
+/** The connected Helper can read Tally on this PC (it says so in its hello). */
+let helperTally = false;
+export function helperReadsTally(): boolean { return helperTally; }
 /** The Helper version we saw before the WebSocket dropped (to detect updates on reconnect). */
 let previousHelperVersion: string | null = null;
 let rawPost: ((message: unknown, targetOrigin: string, transfer?: Transferable[]) => void) | null = null;
@@ -181,6 +184,7 @@ function connect(i = 0) {
       }
       if (newVer) previousHelperVersion = newVer;
       helperAppVersion = newVer;
+      helperTally = !!hello.tally;
       return;
     }
     if (rec.__gstkHelperUpdateStatus) {
@@ -215,6 +219,7 @@ function connect(i = 0) {
     state = 'unreachable';
     helperReady = false;
     helperAppVersion = null;
+    helperTally = false;
     if (link.kind === 'helper') {
       // Back to the extension, if this browser has one: ask it again so the app hears its version.
       setLink(extensionVersion ? { kind: 'extension', version: extensionVersion, helperVersion: null } : { kind: 'none', version: null, helperVersion: null });

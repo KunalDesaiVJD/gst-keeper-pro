@@ -47,6 +47,7 @@ import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
 import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { misnamedNonGst, MISNAMED_WHY, rowMessages } from '@/lib/gstr9/rightRows';
+import { AnnualBooksPhone } from './AnnualBooksPhone';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { AnnualReversalPhone } from './AnnualReversalPhone';
 import { InterestOverrideControls, OverrideSaid } from '@/components/gstr9/payables/InterestOverrideControls';
@@ -409,7 +410,7 @@ const CarpetSplitPhone: React.FC = () => {
 
 // ── One step: what it holds and its differences ──────────────────────────
 const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string, string>) => void }> = ({ step, onGo }) => {
-  const { docs, workings: w, period } = useWorkspace();
+  const { docs, workings: w, period, isStaff } = useWorkspace();
   const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
   const st = stepStatuses(docs, w, period)[step];
   const zero = zeroRateRows(docs.sales);
@@ -452,6 +453,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
       ) : null}
       {step === 'duties' ? <CarpetSplitPhone /> : null}
       {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}
+      {step === 'portal' && isStaff ? <AnnualBooksPhone /> : null}
       <ListGroup label={`Differences · ${lines.length}`}>
         {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)
           : <ListRow title="Nothing needs a reason here" sub="Every line ties or is within tolerance" />}

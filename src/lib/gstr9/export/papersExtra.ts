@@ -1,11 +1,12 @@
 // What the Annual Return workspace shows beyond the MASTER_PMS sheets (Kunal, 31 Dec 2026: "the export should cover the
 // entire workings and nothing to be left"). papers.ts keeps each sheet's own layout, row ids and links; this file adds
 // what a step's sub-tabs, notes and statuses say under it (supplement, called by paper()), and the papers for screens
-// that have no sheet of their own: A4, A5, B7, C1A, D1A, D2B and F2.
+// that have no sheet of their own: A4, A5, B7, B8, C1A, D1A, D2B and F2.
 // Rules: a figure is read from the working (docs / Workings) or from PaperExtras, never worked again here; nothing calls
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
 
+import { booksForPaper, booksPoints, STATUS_WORDS } from '../books/books';
 import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote } from '../table8Lapsed';
 import { relevantFindings } from '../bridgeRelevance';
 import {
@@ -581,7 +582,7 @@ function carpetDetail(s: Spec, p: PaperBuilder, c: Ctx): void {
 
 // ─── Papers of their own ────────────────────────────────────────────────────────────────────────────
 
-export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
+export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
 
 const G1A_ROWS: Array<[string, string]> = [
   ['b2c', '4A  B2C supplies'], ['b2b', '4B  B2B supplies'], ['exp', '4C  Exports on payment of tax'], ['sez', '4D  SEZ on payment of tax'], ['deemed', '4E  Deemed exports'],
@@ -691,6 +692,32 @@ export function extraPapers(c: Ctx): ExtraPaper {
         ['Last FY’s documents reported this year', `${B.priorFyDocs.count} document(s), taxable value ${INR(B.priorFyDocs.value.t)}`],
         B.threeBValuesMissing.length > 0 && ['GSTR-3B values not held', B.threeBValuesMissing.join(', ')],
       ]);
+      return paper(c, s, p);
+    },
+
+    B8() {
+      const p = new PaperBuilder();
+      const s: Spec = {
+        ref: 'B8', title: 'BOOKS — Ledgers read from Tally', sheet: 'B8 BOOKS TALLY', phase: 'collect', master: '—',
+        source: 'Source: the client’s Tally, read by the GST Keeper Helper. No figure of the return is taken from this paper', widths: [50, 44, 20, 20, 20, 20], freezeCols: 1,
+      };
+      const B = x.books;
+      p.h1('BOOKS READ FROM TALLY');
+      if (!B) {
+        p.note(B === null ? 'The client’s books were not read from Tally for this year.' : 'The books read from Tally were not loaded for this file.');
+        return paper(c, s, p);
+      }
+      facts(s, p, 'What was read', [
+        ['Tally company', B.read.companyName], ['GSTIN', B.read.gstin], ['Entries read', B.read.entries.toLocaleString('en-IN')],
+        ['Trial balance', STATUS_WORDS[B.read.status]], ['Read by', `${B.read.by ?? 'Staff'}, ${fmtDateTime(B.read.finishedAt ?? B.read.startedAt)}`],
+      ]);
+      points(s, p, 'What the read says', booksPoints(B.read).map((q) => `${q.short}. ${q.text}`));
+      p.h2('Trial balance: income, expense, fixed asset and tax ledgers one by one; other groups in total');
+      const g = new Grid(s, p, [['LEDGER', 50], ['GROUP', 44], ['OPENING', 20], ['DEBIT', 20], ['CREDIT', 20], ['CLOSING', 20]]);
+      const { rows, total } = booksForPaper(B.ledgers);
+      rows.forEach((r) => g.data(r.name, r.group, r.opening, r.debit, r.credit, r.closing));
+      g.sub('TOTAL', '', total.opening, total.debit, total.credit, total.closing);
+      p.note('Debit plus, credit in brackets. Opening and closing are of the whole Tally company; debit and credit are of this GSTIN.');
       return paper(c, s, p);
     },
 

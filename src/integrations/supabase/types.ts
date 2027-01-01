@@ -1352,6 +1352,186 @@ export type Database = {
         }
         Relationships: []
       }
+      tally_company_matches: {
+        Row: {
+          id: string
+          client_id: string
+          company_guid: string
+          company_name: string
+          gstin: string
+          matched_on: string
+          reason: string | null
+          matched_by: string | null
+          matched_by_name: string | null
+          matched_at: string
+          removed_at: string | null
+          removed_by_name: string | null
+        }
+        Insert: {
+          id?: string
+          client_id?: string
+          company_guid?: string
+          company_name?: string
+          gstin?: string
+          matched_on?: string
+          reason?: string | null
+          matched_by?: string | null
+          matched_by_name?: string | null
+          matched_at?: string
+          removed_at?: string | null
+          removed_by_name?: string | null
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          company_guid?: string
+          company_name?: string
+          gstin?: string
+          matched_on?: string
+          reason?: string | null
+          matched_by?: string | null
+          matched_by_name?: string | null
+          matched_at?: string
+          removed_at?: string | null
+          removed_by_name?: string | null
+        }
+        Relationships: []
+      }
+      annual_books_reads: {
+        Row: {
+          id: string
+          client_id: string
+          financial_year: string
+          match_id: string
+          company_name: string
+          gstin: string
+          status: string
+          months_done: string[]
+          entries: number
+          checks: Json
+          note: string | null
+          started_by: string | null
+          started_by_name: string | null
+          started_at: string
+          finished_at: string | null
+        }
+        Insert: {
+          id?: string
+          client_id?: string
+          financial_year?: string
+          match_id?: string
+          company_name?: string
+          gstin?: string
+          status?: string
+          months_done?: string[]
+          entries?: number
+          checks?: Json
+          note?: string | null
+          started_by?: string | null
+          started_by_name?: string | null
+          started_at?: string
+          finished_at?: string | null
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          financial_year?: string
+          match_id?: string
+          company_name?: string
+          gstin?: string
+          status?: string
+          months_done?: string[]
+          entries?: number
+          checks?: Json
+          note?: string | null
+          started_by?: string | null
+          started_by_name?: string | null
+          started_at?: string
+          finished_at?: string | null
+        }
+        Relationships: []
+      }
+      annual_books_ledgers: {
+        Row: {
+          read_id: string
+          client_id: string
+          name: string
+          path: string[]
+          opening: number
+          closing: number
+          gstin: string | null
+          duty_head: string | null
+          tax_type: string | null
+          moved: number
+          diff: number
+          debits: number[]
+          credits: number[]
+        }
+        Insert: {
+          read_id?: string
+          client_id?: string
+          name?: string
+          path?: string[]
+          opening?: number
+          closing?: number
+          gstin?: string | null
+          duty_head?: string | null
+          tax_type?: string | null
+          moved?: number
+          diff?: number
+          debits?: number[]
+          credits?: number[]
+        }
+        Update: {
+          read_id?: string
+          client_id?: string
+          name?: string
+          path?: string[]
+          opening?: number
+          closing?: number
+          gstin?: string | null
+          duty_head?: string | null
+          tax_type?: string | null
+          moved?: number
+          diff?: number
+          debits?: number[]
+          credits?: number[]
+        }
+        Relationships: []
+      }
+      annual_books_chunks: {
+        Row: {
+          read_id: string
+          client_id: string
+          month: string
+          seq: number
+          vouchers: Json
+          company: Json
+          meta: Json
+          mine: Json
+        }
+        Insert: {
+          read_id?: string
+          client_id?: string
+          month?: string
+          seq?: number
+          vouchers?: Json
+          company?: Json
+          meta?: Json
+          mine?: Json
+        }
+        Update: {
+          read_id?: string
+          client_id?: string
+          month?: string
+          seq?: number
+          vouchers?: Json
+          company?: Json
+          meta?: Json
+          mine?: Json
+        }
+        Relationships: []
+      }
       annual_return_interest_overrides: {
         Row: {
           client_id: string
@@ -13289,6 +13469,79 @@ export type Database = {
           p_override_reason?: string
           p_payables?: Json
           p_to: string
+        }
+        Returns: Json
+      }
+      tally_company_match: {
+        Args: {
+          p_client_id: string
+          p_company_guid: string
+          p_company_name: string
+          p_gstins: string[]
+          p_pan: string
+          p_reason?: string | null
+        }
+        Returns: string
+      }
+      tally_company_unmatch: {
+        Args: {
+          p_client_id: string
+        }
+        Returns: undefined
+      }
+      annual_books_read_start: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_fresh?: boolean
+        }
+        Returns: Json
+      }
+      annual_books_save_masters: {
+        Args: {
+          p_read_id: string
+          p_groups: Json
+          p_ledgers: Json
+        }
+        Returns: number
+      }
+      annual_books_save_entries: {
+        Args: {
+          p_read_id: string
+          p_month: string
+          p_seq: number
+          p_vouchers: Json
+          p_company: Json
+          p_meta: Json
+        }
+        Returns: undefined
+      }
+      annual_books_month_done: {
+        Args: {
+          p_read_id: string
+          p_month: string
+          p_entries: number
+        }
+        Returns: undefined
+      }
+      annual_books_read_finish: {
+        Args: {
+          p_read_id: string
+        }
+        Returns: Json
+      }
+      annual_books_read_note: {
+        Args: {
+          p_read_id: string
+          p_note: string
+        }
+        Returns: undefined
+      }
+      annual_books_entries: {
+        Args: {
+          p_read_id: string
+          p_ledger: string
+          p_month: string
         }
         Returns: Json
       }

@@ -12,6 +12,7 @@ import { useExtensionBridge } from '../portal/useExtensionBridge';
 import { Gstr3bSection } from '../portal/Gstr3bSection';
 import type { Gstr3bPullLink } from '../portal/Gstr3bSection';
 import { PortalBridgeSection } from '../portal/PortalBridgeSection';
+import { BooksSection } from '../books/BooksSection';
 import { StepTab, StepTabsList } from '../reco/StepTabs';
 
 const SOURCE_TEXT: Record<string, string> = {
@@ -23,7 +24,7 @@ const SOURCE_TEXT: Record<string, string> = {
 
 /** URL parameter that remembers the open section (the page keeps ?client= and ?step= alongside). */
 const TAB_PARAM = 'portaltab';
-const TABS = ['gstr9', 'gstr3b', 'bridge'] as const;
+const TABS = ['gstr9', 'gstr3b', 'bridge', 'books'] as const;
 type TabKey = (typeof TABS)[number];
 
 /**
@@ -34,7 +35,7 @@ type TabKey = (typeof TABS)[number];
  * reads the portal's filed GSTR-1 / GSTR-1A for hints only (§18).
  */
 const PortalStep: React.FC = () => {
-  const { client, docs } = useWorkspace();
+  const { client, docs, isStaff } = useWorkspace();
   const bridge = useExtensionBridge(client.id);
   // The GSTR-9 Pull queues the year's GSTR-3B behind it and lets the 3B section wait for them (19 Dec 2026).
   const g3bLink = useRef<Gstr3bPullLink | null>(null);
@@ -42,6 +43,8 @@ const PortalStep: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get(TAB_PARAM);
   const tab: TabKey = TABS.some((t) => t === fromUrl) ? (fromUrl as TabKey) : 'gstr9';
+  const booksOpened = useRef(false);
+  if (tab === 'books') booksOpened.current = true;
   const setTab = (v: string) => {
     const next = new URLSearchParams(params);
     next.set(TAB_PARAM, v);
@@ -104,6 +107,7 @@ const PortalStep: React.FC = () => {
           <StepTab value="bridge" title="Why the system-computed GSTR-9 differs from GSTR-1, GSTR-1A and 3B">
             GSTR-9 vs GSTR-1 / 3B
           </StepTab>
+          {isStaff && <StepTab value="books" title="The client's ledgers, entries and narrations, read from Tally on this PC">Books (Tally)</StepTab>}
         </StepTabsList>
 
         <TabsContent value="gstr9" forceMount className="data-[state=inactive]:hidden">
@@ -115,12 +119,18 @@ const PortalStep: React.FC = () => {
         <TabsContent value="bridge">
           <PortalBridgeSection bridge={bridge} />
         </TabsContent>
+        {/* Stays mounted once opened: a read under way must survive switching tabs. */}
+        {isStaff && (tab === 'books' || booksOpened.current) && (
+          <TabsContent value="books" forceMount className="data-[state=inactive]:hidden">
+            <BooksSection />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* The step heading already says it in short; the full rule sits under the figures. */}
-      <Note tone="info">
-        <span className="font-semibold">Portal figures only.</span> Everything on this step comes from the GST portal — pulled by the browser extension from the client&apos;s own login, uploaded from the JSON saved on the portal, or typed from the portal screen. The app&apos;s own GSTR-1 and GSTR-3B are never used in the GSTR-9 / 9C workings, because they may differ from what was actually filed. The GSTR-9 vs GSTR-1 / 3B tab reads the portal&apos;s own filed GSTR-1 and GSTR-1A, pulled by the extension, to explain differences only; no figure of the working comes from it.
-      </Note>
+      {tab !== 'books' && <Note tone="info">
+        <span className="font-semibold">Portal figures only.</span> Everything on these tabs comes from the GST portal — pulled by the browser extension from the client&apos;s own login, uploaded from the JSON saved on the portal, or typed from the portal screen. The app&apos;s own GSTR-1 and GSTR-3B are never used in the GSTR-9 / 9C workings, because they may differ from what was actually filed. The GSTR-9 vs GSTR-1 / 3B tab reads the portal&apos;s own filed GSTR-1 and GSTR-1A, pulled by the extension, to explain differences only; no figure of the working comes from it.
+      </Note>}
     </div>
   );
 };
