@@ -7,13 +7,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { twinLines } from '@/lib/gstr9/sharedRemarks';
-import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
-import { reportedLead } from '@/lib/gstr9/remarkRules';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
 import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
-import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
-import { RemarkGuideNote, RemarkRulesNote } from '../remarks/RemarkRules';
+import { DiffWalk, InsteadCard, MoreAbout, RemarkVerdictLine } from '../remarks/DifferencePanel';
+import { RemarkGuideNote } from '../remarks/RemarkRules';
 import { JustifyControl, useDiffLine } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { HEAD_ORDER, headsText } from './formLines';
@@ -34,6 +32,9 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
   const value = docs.gstr9c[field] ?? '';
   /** 12F and 14T: the working's own reasons (c9Itc12.ts); with nothing left to explain there is nothing to type. */
   const auto = d?.explained?.text ?? '';
+  const mag = d ? Math.max(...(d.hasTax ? HEAD_ORDER.map((h) => Math.abs(d.diff[h])) : [0]), d.hasTaxable ? Math.abs(d.diff.t) : 0) : 0;
+  /** The table's text as the portal JSON carries it. */
+  const asFiled = (field === 't13Reasons' ? workings.gstr9c.t13Reasons : field === 't15Reasons' ? workings.gstr9c.t15Reasons : value.trim() || workings.gstr9c.sharedReasons[field]).trim();
   const autoOnly = !!d?.explained && !d.explained.mayWrite && !d.requiresReason && !d.shared;
   const just = d?.justification?.text ?? '';
   const line = (diffKey && GSTR9C_LINKED_REASONS[diffKey]?.line) || 'the difference line';
@@ -76,16 +77,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           )}
         </div>
       </div>
-      {auto && (
-        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
-          <span className="font-medium">Written by the working: </span>{auto}
-        </div>
-      )}
-      {d?.explained?.reported && (
-        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
-          <span className="font-medium">{reportedLead(d.explained)}: </span>{d.explained.reported}
-        </div>
-      )}
+      {d && mag > 0.004 && <DiffWalk line={d} label={`${line}, un-reconciled`} />}
       {differ ? (
         <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs">
           <p className="font-medium text-destructive-strong">
@@ -126,7 +118,6 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           rows={2}
           className={cn('min-h-[3.25rem]', (required || d?.stopped) && 'border-destructive/60 focus-visible:ring-destructive/40')}
           aria-invalid={required || !!d?.stopped || undefined}
-          aria-describedby={required ? `${id}-req` : undefined}
           disabled={readOnly}
           placeholder={readOnly ? '' : auto ? `Reason for the rest of ${line}, as it should read in the filed GSTR-9C` : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
           onChange={(e) => write(e.target.value)}
@@ -134,15 +125,14 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           onBlur={() => { if (!value.trim()) setWriting(false); }}
         />
       )}
-      {/* Reads the text only: what is typed goes to the filed GSTR-9C exactly as it stands. */}
-      {d && !differ && <RemarkTallyNote line={d} remark={value} />}
-      {d && <RemarkRulesNote lineKey={d.key} remark={differ ? `${just}\n${value}` : value} onTakeOut={readOnly || differ || effectApplied ? undefined : write} />}
-      {d && !readOnly && !shared && !(autoOnly && !value.trim()) && <RemarkGuideNote lineKey={d.key} />}
-      {blanksWhy(value) && <p role="status" className="text-[11px] leading-snug text-destructive-strong">{blanksWhy(value)}</p>}
-      {required && (
-        <p id={`${id}-req`} className="text-[11px] leading-snug text-destructive-strong">
-          Required: there is a difference in this table, so give its reasons here. The working cannot be marked prepared until they are typed.
-        </p>
+      {/* One line: what matters most about the words as they stand. What is typed goes to the filed GSTR-9C exactly so. */}
+      {d && !differ && !shared && <RemarkVerdictLine line={d} remark={value} saved onTakeOut={readOnly || effectApplied ? undefined : write} />}
+      {d && !readOnly && !differ && <InsteadCard line={d} onUse={() => write('')} />}
+      {d && (
+        <MoreAbout label={`What goes in Table ${code}`}>
+          {asFiled && <p className="whitespace-pre-line rounded-md border bg-muted/40 px-2.5 py-1.5 text-foreground"><span className="font-medium">As it will be filed: </span>{asFiled}</p>}
+          {!readOnly && <RemarkGuideNote lineKey={d.key} />}
+        </MoreAbout>
       )}
     </div>
   );

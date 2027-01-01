@@ -5,8 +5,8 @@
 //   * Tally is asked only on this PC (127.0.0.1). No other address can be given.
 //   * It only reads. The same Tally port also accepts entries, so every request is one of the fixed kinds
 //     below, built here; a page can never pass Tally XML, and send() refuses anything that is not an export.
-//   * Every request names the company, and every answer says which company it came from (its GUID); an
-//     answer from another company stops the read.
+//   * Every request names the company, and every line of an answer says which company Tally was on; the open
+//     companies are asked again for that name's GUID (confirmCompany). Another company stops the read.
 //   * Large books are read in date slices, one request at a time. When Tally is slow the slices get smaller.
 //
 // No Electron here, so test/tally.test.mjs runs it against a pretend Tally.
@@ -22,7 +22,7 @@ export class TallyError extends Error {
 // ---------------------------------------------------------------------------
 // The requests
 // ---------------------------------------------------------------------------
-type Kind = 'companies' | 'registrations' | 'groups' | 'ledgers' | 'vouchers' | 'allocations';
+type Kind = 'companies' | 'current' | 'registrations' | 'groups' | 'ledgers' | 'vouchers' | 'allocations';
 interface Part { tag: string; fields: string[]; repeat: string }
 interface Spec { type: string; fetch?: string; filters?: string[]; parts: Part[] }
 
@@ -38,6 +38,8 @@ const SPECS: Record<Kind, Spec> = {
     parts: [{ tag: 'A', repeat: '', fields: [text('Guid'), text('Name'), day('BooksFrom'), day('LastVoucherDate'), text('IncomeTaxNumber'),
       text('GSTRegistrationNumber'), text('GSTIN'), text('PartyGSTIN')] }],
   },
+  /** The open companies again, each line saying which one Tally is on for a named request. */
+  current: { type: 'Company', parts: [{ tag: 'A', repeat: '', fields: [text('Guid'), text('Name')] }] },
   registrations: { type: 'TaxUnit', parts: [{ tag: 'A', repeat: '', fields: [text('Name'), text('GSTRegNumber')] }] },
   groups: {
     type: 'Group',
@@ -84,15 +86,14 @@ export function buildRequest(kind: Kind, o: { company?: string; from?: string; t
   if (o.from && o.to) x += `<SVFROMDATE>${tallyDate(o.from)}</SVFROMDATE><SVTODATE>${tallyDate(o.to)}</SVTODATE>`;
   if (named) x += `<SVCURRENTCOMPANY>${esc(o.company!)}</SVCURRENTCOMPANY>`;
   x += '</STATICVARIABLES><TDL><TDLMESSAGE><REPORT NAME="GstkRead"><FORMS>GstkForm</FORMS></REPORT>';
-  x += `<FORM NAME="GstkForm"><PARTS>${named ? 'GstkWho,' : ''}GstkPart0</PARTS></FORM>`;
-  if (named) {
-    x += '<PART NAME="GstkWho"><LINES>GstkWhoLine</LINES></PART><LINE NAME="GstkWhoLine"><FIELDS>GstkWhoFld</FIELDS></LINE>';
-    x += '<FIELD NAME="GstkWhoFld"><SET>$Guid:Company:##SVCurrentCompany</SET><XMLTAG>W1</XMLTAG></FIELD>';
-  }
+  x += `<FORM NAME="GstkForm"><PARTS>GstkPart0</PARTS></FORM>`;
+  // On the record's own line: a real Tally (1 Jan 2027) leaves a part of its own out of the answer without a word.
+  if (named) x += '<FIELD NAME="GstkWho"><SET>##SVCurrentCompany</SET><XMLTAG>W1</XMLTAG></FIELD>';
   s.parts.forEach((p, i) => {
     const line = `GstkLine${i}`;
     x += `<PART NAME="GstkPart${i}"><LINES>${line}</LINES><REPEAT>${line} : ${p.repeat || 'GstkColl'}</REPEAT><SCROLLED>Vertical</SCROLLED></PART>`;
     const names = p.fields.map((_, n) => `Gstk${p.tag}${n + 1}`);
+    if (named && i === 0) names.push('GstkWho');
     x += `<LINE NAME="${line}"><FIELDS>${names.join(',') || 'GstkBlank'}</FIELDS>${i < s.parts.length - 1 ? `<EXPLODE>GstkPart${i + 1}</EXPLODE>` : ''}</LINE>`;
     p.fields.forEach((f, n) => { x += `<FIELD NAME="Gstk${p.tag}${n + 1}"><SET>${esc(f)}</SET><XMLTAG>${p.tag}${n + 1}</XMLTAG></FIELD>`; });
   });
@@ -196,19 +197,19 @@ const dr = (s: string) => {
 };
 
 /** One record per first tag ("A1"); repeats of B are kept as rows. */
-function records(xml: string): { who: string; rows: { a: string[]; b: string[][] }[] } {
-  let who = '';
+function records(xml: string): { who: string[]; rows: { a: string[]; b: string[][] }[] } {
+  const who = new Set<string>();
   const rows: { a: string[]; b: string[][] }[] = [];
   for (const [tag, v] of readFields(xml)) {
     const n = Number(tag.slice(1)) - 1;
-    if (tag[0] === 'W') { who = v; continue; }
+    if (tag[0] === 'W') { who.add(v); continue; }
     if (tag === 'A1') rows.push({ a: [], b: [] });
     const cur = rows[rows.length - 1];
     if (!cur) continue;
     if (tag[0] === 'A') cur.a[n] = v;
     else if (tag[0] === 'B') { if (n === 0) cur.b.push([]); if (cur.b.length) cur.b[cur.b.length - 1][n] = v; }
   }
-  return { who, rows };
+  return { who: [...who], rows };
 }
 
 /** The companies open in Tally on this PC. */
@@ -226,7 +227,8 @@ export async function listCompanies(o: SendOptions & { ports?: number[] } = {}):
       const gstins = new Set((a.slice(5).join(' ').toUpperCase().match(GSTIN)) ?? []);
       try {
         const reg = await send(buildRequest('registrations', { company: a[1] }), { ...o, port, timeoutMs: o.timeoutMs ?? 20_000 });
-        if (records(reg).who === a[0]) for (const r of records(reg).rows) for (const g of (r.a[1] ?? '').toUpperCase().match(GSTIN) ?? []) gstins.add(g);
+        const got = records(reg);
+        if (got.who.every((w) => sameName(w, a[1]))) for (const r of got.rows) for (const g of (r.a[1] ?? '').toUpperCase().match(GSTIN) ?? []) gstins.add(g);
       } catch { /* an older Tally without registrations: the entries themselves say the GSTIN */ }
       out.push({ guid: a[0], name: a[1], booksFrom: a[2] ?? '', lastEntry: a[3] ?? '', pan: PAN.exec((a[4] ?? '').toUpperCase())?.[0] ?? '', gstins: [...gstins].sort(), port });
     }
@@ -238,8 +240,23 @@ export async function listCompanies(o: SendOptions & { ports?: number[] } = {}):
 
 export interface CompanyRef { guid: string; name: string; port: number }
 
-function sameCompany(who: string, c: CompanyRef) {
-  if (who !== c.guid) throw new TallyError('company', `Tally answered for another company. Open "${c.name}" in Tally and read again.`);
+const sameName = (a: string, b: string) => unesc(a).toLowerCase() === unesc(b).toLowerCase();
+
+/** Every line of an answer must come from the company asked for. */
+function sameCompany(who: string[], c: CompanyRef) {
+  const other = who.find((w) => !sameName(w, c.name));
+  if (other === undefined) return;
+  throw new TallyError('company', other ? `Tally answered for "${other}", not "${c.name}". Open "${c.name}" in Tally and read again.`
+    : `Tally did not say which company it answered for. Select "${c.name}" in Tally and read again.`);
+}
+
+/** The company of that name must still be the matched one: a name alone is not proof, its GUID is. */
+export async function confirmCompany(c: CompanyRef, o: SendOptions = {}) {
+  const got = records(await send(buildRequest('current', { company: c.name }), { ...o, port: c.port }));
+  sameCompany(got.who, c);
+  const named = got.rows.filter(({ a }) => sameName(a[1] ?? '', c.name));
+  if (!named.some(({ a }) => a[0] === c.guid)) throw new TallyError('company', `"${c.name}" is no longer the company open in Tally. Open it and read again.`);
+  if (named.length > 1) throw new TallyError('company', `Two companies named "${c.name}" are open in Tally. Close the other one and read again.`);
 }
 
 /** The GSTINs the entries of a period were booked under, asked when Tally names none for the company. */
@@ -251,6 +268,7 @@ export async function voucherGstins(c: CompanyRef, from: string, to: string, o: 
 
 export async function readMasters(c: CompanyRef, from: string, to: string, o: SendOptions = {}): Promise<{ groups: TallyGroup[]; ledgers: TallyLedger[] }> {
   const opt = { ...o, port: c.port, timeoutMs: o.timeoutMs ?? 300_000 };
+  await confirmCompany(c, opt);
   const g = records(await send(buildRequest('groups', { company: c.name, from, to }), opt));
   sameCompany(g.who, c);
   const l = records(await send(buildRequest('ledgers', { company: c.name, from, to }), opt));
@@ -281,6 +299,7 @@ export async function readVouchers(
   const seen = new Set<string>();
   let count = 0;
   let size = daysIn(from, to);
+  await confirmCompany(c, opt);
   for (let at = from; at <= to;) {
     const end = [isoAdd(at, size - 1), to].sort()[0];
     const t0 = Date.now();

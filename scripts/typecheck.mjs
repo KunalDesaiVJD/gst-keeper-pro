@@ -122,6 +122,16 @@ if (remarkRules.status !== 0) {
 }
 console.log('verify-gstr9c-remark-rules: OK');
 
+// one layout per GSTR-9 / 9C difference, its rows adding up; a reason carried into 12F / 14T (docs/GSTR9_9C_WORKINGS.md §86)
+const remarkViewCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-remark-view.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (remarkViewCheck.status !== 0) {
+  process.stdout.write(remarkViewCheck.stdout ?? '');
+  process.stderr.write(remarkViewCheck.stderr ?? '');
+  console.error('typecheck: FAILED — a GSTR-9 / 9C difference no longer explains itself (src/lib/gstr9/remarkView.ts, sharedRemarks.ts, docs §86).');
+  process.exit(1);
+}
+console.log('verify-gstr9-remark-view: OK');
+
 const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(phoneCov.stdout ?? '');
 process.stderr.write(phoneCov.stderr ?? '');

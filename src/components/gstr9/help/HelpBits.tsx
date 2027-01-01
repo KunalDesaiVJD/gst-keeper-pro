@@ -9,7 +9,8 @@ import type { HelpItem } from '@/lib/gstr9/helpCase';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { remarkStop } from '@/lib/gstr9/remarkRules';
-import { RemarkGuideNote, RemarkRulesNote } from '../remarks/RemarkRules';
+import { InsteadCard, RemarkVerdictLine } from '../remarks/DifferencePanel';
+import { RemarkGuideNote } from '../remarks/RemarkRules';
 import { useWorkspace } from '../WorkspaceContext';
 import { RemarkReplace } from '../reco/RemarkReplace';
 import type { HelpOpened } from './HelpProvider';
@@ -74,7 +75,8 @@ export const HelpRemark: React.FC<{ item: HelpItem; phone?: boolean }> = ({ item
   return (
     <div className="space-y-1.5">
       <Textarea value={text} rows={2} aria-label={`Your remark for ${item.title}`} placeholder="Write why, in your own words" onChange={(e) => setText(e.target.value)} className={phone ? 'text-[16px]' : 'text-sm'} />
-      <RemarkRulesNote lineKey={d.key} remark={text} onTakeOut={setText} phone={phone} />
+      {text.trim() && <RemarkVerdictLine line={d} remark={text} saved={text.trim() === saved} onTakeOut={setText} phone={phone} />}
+      <InsteadCard line={d} onUse={() => { justify(d.key, '', d.diff); toast.success('Taken out. The reason at the source serves here.'); }} phone={phone} />
       <RemarkGuideNote lineKey={d.key} phone={phone} />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" disabled={!text.trim() || !!why || same} className={phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs'}

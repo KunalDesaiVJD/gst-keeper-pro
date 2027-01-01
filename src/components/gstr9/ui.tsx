@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { StepNotice } from './notices/StepNotices';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
 import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
-import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
+import { DiffWalk, InsteadCard, MoreAbout, RemarkVerdictLine } from './remarks/DifferencePanel';
+import { RemarkTallyMark } from './remarks/RemarkTallyNote';
 import { useRemarkEffects } from './remarks/useRemarkEffects';
 import { AlertTriangle, CheckCircle2, CircleDot, EqualApproximately, Info, MessageSquareText, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -11,7 +12,7 @@ import { VARIANCE_CELL_CLASS, varianceTitle } from '@/lib/gstr9/varianceStyle';
 import { FigLink, type FigTarget } from './figure/FigLink';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
@@ -25,7 +26,7 @@ import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, 
 import { fmtMoney } from './grid/money';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { remarkStop } from '@/lib/gstr9/remarkRules';
-import { RemarkGuideNote, RemarkRulesNote } from './remarks/RemarkRules';
+import { RemarkGuideNote } from './remarks/RemarkRules';
 import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
@@ -39,6 +40,33 @@ import { Gstr1aPointer, PrevFyPointer, isGstr1aLine } from './reco/Gstr1aGuide';
 // Layout
 // ---------------------------------------------------------------------------
 
+/** Text under a heading: one line, and the rest on a click (docs §86). */
+const FoldLine: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return undefined;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [open, children]);
+  return (
+    <div className="flex items-start gap-1.5 text-xs leading-snug text-muted-foreground">
+      <div ref={ref} className={cn('min-w-0', !open && 'line-clamp-1')}>{children}</div>
+      {(long || open) && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          className="shrink-0 rounded text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {open ? 'less' : 'more'}
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const SectionCard: React.FC<{
   title: React.ReactNode;
   description?: React.ReactNode;
@@ -51,13 +79,11 @@ export const SectionCard: React.FC<{
   <Card className={className}>
     <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1.5 space-y-0 px-4 pb-2 pt-3">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <CardTitle className="text-[15px] leading-snug">{title}</CardTitle>
-        {(description || excelRef) && (
-          <CardDescription className="text-xs leading-snug">
-            {description}
-            {excelRef && <span className="ml-1 break-words rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:whitespace-nowrap">Excel: {excelRef}</span>}
-          </CardDescription>
-        )}
+        <CardTitle className="text-[15px] leading-snug">
+          {title}
+          {excelRef && <span className="ml-1.5 inline-flex align-middle" title={`Excel: ${excelRef}`}><Info className="h-3 w-3 text-muted-foreground" aria-label={`Excel: ${excelRef}`} role="img" /></span>}
+        </CardTitle>
+        {description && <FoldLine>{description}</FoldLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </CardHeader>
@@ -100,8 +126,9 @@ export const Note: React.FC<{ tone?: 'info' | 'warn' | 'position'; children: Rea
   return (
     <div
       className={cn(
-        'flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs',
-        tone === 'info' && 'border-info/30 bg-info/5 text-foreground',
+        'flex items-start gap-2 text-xs',
+        // Background reads as background: a quiet line, never a box among the figures (docs §86).
+        tone === 'info' ? 'text-muted-foreground' : 'rounded-md border px-2.5 py-1.5',
         tone === 'warn' && 'border-warning/40 bg-warning/10 text-foreground',
         tone === 'position' && 'border-primary/30 bg-primary/5 text-foreground',
         className,
@@ -268,12 +295,8 @@ export const splitOpened = (d: DiffLine): BvpSplitPart[] | null => {
 const returnName = (key: string) => (key === 'itc.books' ? 'GSTR-9 (7J)' : '3B');
 /** "49,060.11 higher": an ITC difference in words, never with a minus. */
 const sideWords = (v: number): string => (Math.abs(v) < 0.005 ? '0.00' : `${fmtMoney(Math.abs(v))} ${v > 0 ? 'higher' : 'lower'}`);
-/** An ITC line's difference, head by head: "3B compared with books: IGST 49,060.11 higher". */
-export const itcDiffWords = (d: DiffLine, v: ValTax): string | null => {
-  if (!isItcLine(d.key)) return null;
-  const heads = (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(v[h]) > 0.004);
-  return heads.length ? `${returnName(d.key)} compared with books: ${heads.map((h) => `${SPLIT_HEAD[h]} ${sideWords(itcAbove(d.key, v[h]) * Math.abs(v[h]))}`).join(' · ')}` : null;
-};
+/** What an ITC line compares; its amounts then read higher or lower (remarkView.amountShown). */
+export const itcAgainst = (d: DiffLine): string | null => (isItcLine(d.key) ? `${returnName(d.key)} compared with the books` : null);
 /** Last year's ITC on the year's input total: claimed in this year's GSTR-3Bs, so it comes off the 3B (docs §46). */
 export const lastYearItcNote = (dti: { lastYearOff: Tax; lye: Tax; yearOnTotal: boolean }): string | null => {
   const HS = ['i', 'c', 's', 'x'] as const;
@@ -637,67 +660,32 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           <RemarkTallyMark line={d} />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="max-h-[80vh] w-96 space-y-2 overflow-y-auto" align="end">
-        <div className="text-sm font-semibold">{d.label}</div>
-        <div className="text-xs text-muted-foreground">
-          {itcDiffWords(d, d.diff) ? <span className="font-medium text-foreground">{itcDiffWords(d, d.diff)}</span> : <>{d.direction}: <span className="font-medium text-foreground">{diffSummary(d)}</span></>}
+      <PopoverContent className="max-h-[80vh] w-[26rem] max-w-[95vw] space-y-2.5 overflow-y-auto" align="end">
+        <div>
+          <div className="text-sm font-semibold leading-snug">{d.label}</div>
+          <div className="text-[11px] text-muted-foreground">{itcAgainst(d) ?? d.direction}</div>
         </div>
-        {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <Note tone="info">{lastYearItcNote(workings.dti)}</Note>}
-        {d.explained && (
-          <Note tone="info">
-            {explainedWords(d)} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : d.explained.mayWrite ? '' : 'Nothing else to explain.'}
-          </Note>
-        )}
+        <DiffWalk line={d} />
         {d.optional && !d.open && (
-          <Note tone="info">
-            {!text ? 'A reason here is optional: the year\'s total asks for it. One given here takes this month off the total.'
-              : d.stale || d.bvp?.problem ? 'This reason is not counted, so the year\'s total asks for this month\'s difference too.'
-                : disp === 'timing' ? 'Kept for the file. What does not even out over the year is asked on the total.'
-                  : 'This reason counts: the year\'s total asks only for the rest.'}
-          </Note>
+          <p className="text-[11px] text-muted-foreground">
+            {!text ? 'Optional: the year\'s total asks for the reason. One given here comes off it.'
+              : d.stale || d.bvp?.problem ? 'Not counted yet, so the year\'s total asks for this month too.'
+                : disp === 'timing' ? 'Kept for the file.' : 'Counted: it is off the year\'s total.'}
+          </p>
         )}
-        {d.bvp?.box && <div className="text-[11px] text-foreground">{BOX_NOTE}</div>}
-        {headNotes.length > 0 && (
-          <div className="space-y-0.5 text-[11px] text-foreground">
-            <div>Left to explain here: <span className="font-medium">{itcDiffWords(d, boxOf(d)) ?? diffSummaryOf(boxOf(d))}</span>.</div>
-            {headNotes.map((n) => <div key={n} className="text-muted-foreground">{n}</div>)}
-            {!d.bvp?.box && d.bvp?.askedOn === 'itc.books' && (
-              <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
-            )}
-          </div>
+        {readOnly && (frozen || locked || reviewBlock) && (
+          <p className="text-[11px] text-muted-foreground">
+            {frozen ? `Verified by ${period?.verified_by_name ?? 'the verifier'}: the reason can change once the verification is withdrawn on Review.`
+              : locked ? (
+                <>
+                  Locked.{' '}
+                  {canUnlock
+                    ? <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('review'); }}>Unlock the year on Review</button>
+                    : 'A GST Manager or the Firm Admin can unlock it on Review'}{' '}to change the reason.
+                </>
+              ) : reviewBlock}
+          </p>
         )}
-        {d.stale && !(d.optional && !d.open) && (
-          <Note tone="warn">
-            This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
-          </Note>
-        )}
-        {heldAll && !readOnly && (
-          <Note tone="info">
-            {locked ? 'Reviewed and locked' : frozen ? 'Verified' : 'Under review'}: you may still change the reason. It is recorded in the revision history and shown as changed since; the figures stay as signed.
-          </Note>
-        )}
-        {readOnly && frozen && (
-          <Note tone="info">
-            Verified by {period?.verified_by_name ?? 'the verifier'}, so its reasons cannot be changed until {period?.verified_by_name ?? 'the verifier'} withdraws the verification on Review.
-          </Note>
-        )}
-        {readOnly && locked && (
-          <Note tone="info">
-            This year is locked (reviewed), so its reasons cannot be changed.{' '}
-            {canUnlock ? (
-              <>
-                To re-check this one,{' '}
-                <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('review'); }}>
-                  unlock the year on Review
-                </button>
-                , save the new reason, then verify and lock it again.
-              </>
-            ) : (
-              'Ask a GST Manager or the Firm Admin to unlock it on Review; then save the new reason and have it verified and locked again.'
-            )}
-          </Note>
-        )}
-        {readOnly && !locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
         {d.shared && (!text || d.shared.closes) && <SharedRemarkCard line={d} onLeave={() => setOpen(false)} />}
         {served && !readOnly && (d.requiresReason || !d.bvp || !d.bvp.covered) && (
           <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOwnWords(true)}>Write a different remark here</button>
@@ -739,14 +727,12 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     </button>
                   )}
                 </div>
-                {split && (
-                  <div className="text-[11px] text-muted-foreground">
-                    Pick each reason that applies and put its part of the difference on it. The parts must {isItcLine(d.key) ? 'come to the whole difference on every head, the higher reasons less the lower ones' : 'add up to the whole difference on every head (a part that runs the other way carries a minus)'}; each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
-                  </div>
-                )}
+                {split && !readOnly && <div className="text-[11px] text-muted-foreground">Pick each reason and type its part. Together they must come to the difference.</div>}
                 <div className="grid grid-cols-2 gap-1">
                   {bvpDispositionsFor(d.key).map((o) => {
                     const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
+                    // Nothing can be picked: only what was picked is shown.
+                    if (readOnly && !on) return null;
                     return (
                       <button
                         key={o.key}
@@ -782,7 +768,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 <TableLinks line={d} disp={disp} split={split} no9c={!!workings.ctx.no9c} onOpen={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }} />
                 {!readOnly && !split && <OtherSideHint line={d} disp={disp} />}
                 {!readOnly && <AnswersTooNote line={d} />}
-                {d.bvp.problem && d.requiresReason && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
+                {d.bvp.problem && d.requiresReason && !saveWhy && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
                 {d.bvp.notServed && <Note tone="warn">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</Note>}
                 {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}
                 {!d.open && d.untied && (
@@ -798,14 +784,12 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </div>
         )}
         {/* Nothing left to explain (12B in 12F): no reason to type. */}
-        {!(d.explained && !d.explained.mayWrite && !d.requiresReason && !text && !ownWords) && !served && (<>
-        {linked && (d.remarkDiffers ? (
+        {!(d.explained && !d.requiresReason && !text && !ownWords) && !served && (<>
+        {linked && d.remarkDiffers && (
           <Note tone="warn">
             Table {linked.table} says something else: &ldquo;{(docs.gstr9c[linked.field] ?? '').trim()}&rdquo;. One matter has one remark, so saving here makes Table {linked.table} read this reason too (or choose on the Table {linked.table} box).
           </Note>
-        ) : (
-          <div className="text-[11px] text-muted-foreground">Linked to Table {linked.table}: this reason is also the Table {linked.table} text in the filed GSTR-9C.</div>
-        ))}
+        )}
         <Textarea
           {...(isGstr9cLine(d.key) ? PERSON_ONLY : {})}
           value={draft}
@@ -817,10 +801,9 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : frozen ? 'Verified: the verifier withdraws the verification, or the reviewer returns it for changes, before a reason changes' : reviewBlock ?? 'Read only') : undefined}
           aria-label="Justification"
         />
-        <RemarkTallyNote line={d} remark={draft} />
-        <RemarkRulesNote lineKey={d.key} remark={draft} onTakeOut={readOnly ? undefined : setDraft} />
-        {!readOnly && <RemarkGuideNote lineKey={d.key} />}
-        {!readOnly && (
+        <RemarkVerdictLine line={d} remark={draft} saved={draft.trim() === text} onTakeOut={readOnly ? undefined : setDraft} />
+        {!readOnly && <InsteadCard line={d} onUse={() => { justify(d.key, '', d.diff); setOpen(false); }} />}
+        {!readOnly && !draft.trim() && (
           <SameAmountOffers line={d} draft={draft} onUse={(o) => {
             setDraft(o.text);
             if (d.bvp && !split && !disp && o.disposition && bvpDispositionsFor(d.key).some((x) => x.key === o.disposition)) setDisp(o.disposition);
@@ -858,6 +841,18 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         )}
         <RemarkEffectPanel line={d} draftText={draft} onUseReason={(t) => setDraft(t)} />
         </>)}
+        <MoreAbout>
+          {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <p>{lastYearItcNote(workings.dti)}</p>}
+          {d.explained && <p className="whitespace-pre-line">{explainedWords(d)}</p>}
+          {d.bvp?.box && <p>{BOX_NOTE}</p>}
+          {headNotes.map((n) => <p key={n}>{n}</p>)}
+          {headNotes.length > 0 && !d.bvp?.box && d.bvp?.askedOn === 'itc.books' && (
+            <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
+          )}
+          {linked && <p>This reason is also the Table {linked.table} text in the filed GSTR-9C.</p>}
+          {linked && !readOnly && <RemarkGuideNote lineKey={d.key} />}
+          {heldAll && !readOnly && <p>{locked ? 'Reviewed and locked' : frozen ? 'Verified' : 'Under review'}: a reason changed now is recorded and shown as changed since. The figures stay as signed.</p>}
+        </MoreAbout>
       </PopoverContent>
     </Popover>
   );

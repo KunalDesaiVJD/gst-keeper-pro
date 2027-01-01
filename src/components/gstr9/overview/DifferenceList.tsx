@@ -8,8 +8,9 @@ import type { DiffLine } from '@/lib/gstr9/engine';
 import { fmtMoney } from '../grid/money';
 import { JustifyControl, SectionCard } from '../ui';
 import { EffectChip } from '../remarks/RemarkEffectPanel';
-import { RemarkTallyChip, useRemarksToCheck } from '../remarks/RemarkTallyNote';
-import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
+import { useRemarksToCheck } from '../remarks/RemarkTallyNote';
+import { RemarkVerdictLine } from '../remarks/DifferencePanel';
+import { sharedFrom, sharedText, waitsWords } from '@/lib/gstr9/sharedRemarks';
 import { useWorkspace } from '../WorkspaceContext';
 import { StepTab, TAB_LIST_CLASS } from '../reco/StepTabs';
 import { fmtWhen, rupeesShort, STEP_META, stepMeta, useGoToStep } from './steps';
@@ -145,17 +146,18 @@ export const DifferenceList: React.FC = () => {
                             {d.informational && <Badge variant="outline" className="ml-1.5 h-4 px-1 text-[9px] font-normal">For information</Badge>}
                           </div>
                           {text && (
-                            <div className={cn('mt-1 border-l-2 pl-2 text-[11px]', d.stale ? 'border-warning' : 'border-info/50')}>
-                              <p className="whitespace-pre-wrap text-foreground">{text}</p>
-                              <RemarkTallyChip line={d} />
+                            <details className="group mt-0.5 text-[11px]">
+                              <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden" title="Show the whole remark">
+                                <p className="line-clamp-1 whitespace-pre-wrap text-foreground group-open:line-clamp-none">{text}</p>
+                              </summary>
                               <EffectChip effect={j?.effect} text={text} />
-                              <p className="text-muted-foreground">
-                                {j?.by ? `${j.by} · ` : ''}{fmtWhen(j?.at)}
-                                {d.stale && <span className="font-medium text-foreground"> · the difference has moved since — re-check</span>}
-                              </p>
-                            </div>
+                              <p className="text-muted-foreground">{j?.by ? `${j.by} · ` : ''}{fmtWhen(j?.at)}</p>
+                            </details>
                           )}
-                          {(!text || d.shared?.closes) && d.shared && <SharedRemarkCard line={d} className="mt-1 rounded-none border-l-2 border-info/50 bg-transparent py-0 pl-2 text-[11px]" />}
+                          {text && <RemarkVerdictLine line={d} remark={text} saved />}
+                          {(!text || d.shared?.closes) && d.shared && (d.shared.waits
+                            ? <p className="mt-0.5 text-[11px] text-muted-foreground">{waitsWords(d.shared)}</p>
+                            : <p className="mt-0.5 line-clamp-2 text-[11px]" title={sharedText(d.shared)}>{sharedText(d.shared)} <span className="text-muted-foreground">· from {sharedFrom(d.shared)}</span></p>)}
                         </td>
                         <td className="border-b px-2 py-1.5 text-muted-foreground">{d.direction}</td>
                         <td className="border-b px-2 py-1.5 text-right">

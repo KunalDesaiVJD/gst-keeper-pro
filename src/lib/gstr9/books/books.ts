@@ -82,6 +82,8 @@ export function booksForPaper(ledgers: BooksLedger[]): { rows: BooksPaperRow[]; 
   const add = (to: BooksPaperRow, r: BooksPaperRow) => { for (const k of ['opening', 'debit', 'credit', 'closing'] as const) to[k] = r2(to[k] + r[k]); };
   for (const l of ledgers) {
     const r: BooksPaperRow = { name: l.name, group: l.path.join(' › '), opening: l.opening, debit: r2(l.debits.reduce((a, b) => a + b, 0)), credit: r2(l.credits.reduce((a, b) => a + b, 0)), closing: l.closing };
+    // Tally gives its own Profit & Loss A/c no closing balance, entries or not: what the entries make it, or the total is out by that.
+    if (r.name === 'Profit & Loss A/c' && !r.closing) r.closing = r2(r.opening + r.debit - r.credit);
     if (!r.opening && !r.debit && !r.credit && !r.closing) continue;
     add(total, r);
     if (l.path.some((g) => GST_GROUPS.has(g))) { named.push(r); continue; }

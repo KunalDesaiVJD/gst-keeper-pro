@@ -3000,7 +3000,7 @@ working comes from it**.
 - **The right client.** `tally_company_match` takes a company holding the client's GSTIN; where Tally holds none, the client's PAN; where it holds neither, the company
   name (Kunal, 1 Jan 2027, `20270102130000`). The same name (`tally_name_key`: Pvt / Private, & / and, M/s, a year or "(from ...)" at the end do not count) needs nothing more; a
   different name, or one two clients share, needs a written reason. Another GSTIN or PAN is always refused. What may be read comes from
-  the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, and every answer of Tally must carry that company's GUID.
+  the database by a ticket the paired PC answers (`annual_books_ticket`), never from the page, every line of Tally's answer must carry that company's name, and the open company of that name must still have the matched GUID (`confirmCompany`; two open companies of one name are refused). The name is a field on the record's own line: a real Tally silently leaves a second part of the report out of its answer (1 Jan 2027), which had made every read stop.
 - **Whole or not at all.** `annual_books_read_finish` decides: every month in, every entry balancing, and each ledger's opening plus its entries equal to Tally's closing (5 paise).
   Stock-in-Hand and Profit & Loss A/c are left out, as Tally works them out itself. Otherwise the read is "Does not tie" and says which ledger or entry. Only a read that ties may
   feed a draft.
@@ -3009,7 +3009,8 @@ working comes from it**.
 - A month Tally cannot answer in time is asked in halves, down to a day. A stopped read goes on within a day from the months it holds. The last two finished reads are kept.
 - Duties `match_tally_company` and `read_tally_books` (Firm Admin and GST Manager on day one); client allotment applies. Tables in `20270102100000_annual_books_tally.sql`.
 - Paper B8 prints the read, its checks and the trial balance: income, expense, fixed asset and tax ledgers one by one, other groups in total, so no debtor or creditor is named.
-- Not yet run against a real Tally: the requests follow a published open source loader, and were tested on a pretend Tally.
+- Run against a real TallyPrime on 1 Jan 2027 (366 ledgers, 12 months, every entry balancing, every ledger tying). Tally gives its own Profit & Loss A/c a nil closing balance even when
+  entries were posted to it; paper B8 shows what its entries make it (`booksForPaper`), so the total closes at nil.
 
 Check: `node helper/test/tally.test.mjs`, database test `test_94g_annual_books.sql`.
 
@@ -3096,3 +3097,29 @@ figures. A person still answers, reviews, marks prepared, verifies and locks; **
 - Paper B10 shows what was filled, the answers, and the figures kept as typed with Tally's beside them.
 
 Check: `node scripts/verify-annual-draft.mjs`, database test `test_94i_annual_draft.sql`.
+
+## 86. One layout for every difference, and reasons that follow the money (Kunal, 1 Jan 2027)
+
+"There are so many things to read, cant we be more clear about each section of entire 9/9c module? … software to be intelligent enough to understand … which comment or remarks can trigger the same comment
+or remarks elsewhere." The checks of §37, §55 to §57, §67, §80 and §84 had each put a box of their own under a remark. Their rules stand; they are now read in one place.
+
+**What a person sees** (the remark pop-up, the GSTR-9C reasons tables, the lists, the phone): `src/lib/gstr9/remarkView.ts`, drawn by `src/components/gstr9/remarks/DifferencePanel.tsx`.
+- **How much and why**: the difference, a row for each thing that explains it with its amount (a row of the form, a remark on another line, a part of this line's reason), and what is left. CGST and
+  SGST are one column while equal. The rows always add up to the difference. ITC lines read "higher" or "lower" than the books, never a minus (§45).
+- **One verdict on the remark**, the gravest: not accepted (§84), a blank (§56), nothing written, the difference changed since, a reason that runs the other way (new: "lapsed" on ITC claimed in excess, "DRC-03" on ITC
+  claimed short, on 12F and 14T; a warning only), figures that do not tally (§37), a rule's note, tallies. The rest opens on a click. Never more than one.
+- **Everything else** (how the year's total works, what goes in the table, what is filed) is under "More about this". A section's own description is one line.
+A new check on a remark is added to `remarkVerdict`, never as another box.
+
+**Reasons carried through netting** (`carryNetted` in `sharedRemarks.ts`). GSTR-9C 12F is 7J against the books after 12B and 12C, so its amount is rarely that of the line where the reason was given, and §67 could not match it.
+Where the reason on ITC reco (7J vs books) or on the year's Duties & Taxes, input, is split into parts, 12F takes the parts the form has no row for (given up, paid back by DRC-03) and leaves out Table 12, Table 13 and last
+year's ITC, which 12B / 12C report. 14T, which has no 12C row, may take the whole reason (§84 allows it in Table 15).
+- Only when the parts come to the line's own amount on every head within the tolerance, and run the way the words say. Else the line asks.
+- The words are made from the reason and amounts a person chose, by rule, no AI, as §74 does; a person's own words are used where they may stand in that table. Words of the assistant are never carried (§52).
+- Read, never stored, and never over a person's own words. Where those are stopped, blank or out of date, the reason at the source is offered: "Use this instead".
+- Stops are unchanged: an unexplained difference still holds the working.
+- A minus in 12B is worded as excess ITC of earlier years given back (§80). A working locked before the rules of §84 keeps the words it was signed with.
+
+**Papers**: D2 shows the same rows under each reasons table, and the list of differences has the column "What explains it".
+
+Check: `node scripts/verify-gstr9-remark-view.mjs`.

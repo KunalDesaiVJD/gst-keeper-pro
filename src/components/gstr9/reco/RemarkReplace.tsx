@@ -9,7 +9,7 @@ import { BLANK, blanksIn, blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { bvpDispositionsFor, dispositionOf } from '@/lib/gstr9/bvpRule';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import type { BvpDisposition } from '@/lib/gstr9/types';
-import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
+import { RemarkVerdictLine } from '../remarks/DifferencePanel';
 import { useRemarkEffects } from '../remarks/useRemarkEffects';
 import { pickProblem, splitOpened } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
@@ -94,7 +94,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pi
       {split && <p className="text-xs text-muted-foreground">This reason is split. Its parts stay as they are; only the words change here.</p>}
       <Textarea value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value.trim()) setFromReady(false); }}
         onFocus={(e) => { const m = e.target.value.match(BLANK)?.[0]; if (m) { const at = e.target.value.indexOf(m); e.target.setSelectionRange(at, at + m.length); } }} rows={phone ? 6 : 4} autoFocus aria-label={`Remark: ${v.remark.label}`} className={phone ? 'text-base' : 'text-sm'} />
-      <RemarkTallyNote line={d} remark={draft} />
+      {draft.trim() && !blank && <RemarkVerdictLine line={d} remark={draft} phone={phone} />}
       {saved !== was && <p role="alert" className="text-xs text-destructive">This remark was changed by someone else while you were writing. It now reads: &ldquo;{saved || 'nothing'}&rdquo;. Saving puts yours in its place.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" className={small} disabled={!!blank || !!why || same} onClick={save}>Save remark</Button>

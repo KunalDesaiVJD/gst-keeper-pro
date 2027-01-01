@@ -20,6 +20,7 @@ import { otherSides } from './otherSide';
 import { figuresIn } from './remarkTally';
 import { hasBlanks } from './remarkBlanks';
 import { remarkStop } from './remarkRules';
+import { reasonClaimedNext, reasonGivenUp, reasonPaidBack } from './c9Itc12';
 import { cleanReasonText } from './reasonText';
 import { followsOthers, isResult, sameTypedMatter, TAX_HEADS, trace, type Atom, type Traced } from './causeTrace';
 import { isDeductedLine } from './sameMoney';
@@ -53,6 +54,12 @@ export interface SharedRemark {
   heads?: string;
   /** This line is the other side of a move the source explains: another row of Tables 4 / 5, or another month (otherSide.ts, docs §66). */
   other?: 'row' | 'month';
+  /** Several reasons of the source, less what this line's form reports in a row of its own: the words it reads (docs §86). */
+  words?: string;
+  /** Those reasons with their amounts, on this line's own side. */
+  parts?: Array<{ disposition: BvpDisposition; amount: ValTax }>;
+  /** `parts` are the whole difference, what 12C reports included. */
+  whole?: true;
 }
 
 /** A remark read from the other side of a move; the source lines are filled in by shareRemarks, once every line is there. */
@@ -178,8 +185,9 @@ export const answersToo = (diffs: DiffLine[], key: string): DiffLine[] =>
   diffs.filter((x) => x.key !== key && x.shared && (x.shared.waits || (x.shared.closes && x.requiresReason === false)) && x.shared.sources.some((s) => s.key === key));
 
 /** The remark's words, each with its line when there are several. */
-export function sharedText(s: Pick<SharedRemark, 'sources' | 'other' | 'waits'> | null | undefined): string {
+export function sharedText(s: Pick<SharedRemark, 'sources' | 'other' | 'waits' | 'words'> | null | undefined): string {
   if (!s?.sources.length) return '';
+  if (s.words) return s.words;
   if (s.waits) return waitsWords(s);
   if (s.other) return [otherSideWords(s), sharedText({ sources: s.sources })].join(' ');
   if (s.sources.length === 1) return s.sources[0].text;
@@ -199,6 +207,7 @@ export const sharedFrom = (s: Pick<SharedRemark, 'sources'>): string => s.source
 
 export interface ShareInput {
   tolerance: number;
+  financialYear: string;
   /** The books-vs-portal rules of the line for a reason given on another line; null = they accept it. */
   check: (d: DiffLine, j: Pick<Justification, 'text' | 'disposition' | 'split'>) => string | null;
   /** The words may not stand on this GSTR-9C line (remarkRules.ts, docs §84). */
@@ -293,6 +302,46 @@ function closeLine(d: DiffLine): void {
 }
 
 /**
+ * 12F and 14T net what the ITC reason says with what the form reports by itself: ITC claimed or reversed next FY is 12C,
+ * last year's is 12B. So the person's reason on 7J vs books (or the year's input total) is read part by part, those rows
+ * are left out, and what remains must come to the line on every head (Kunal, 1 Jan 2027; docs §86). 14T has no row for
+ * 12C, so there the whole reason may be the whole of 14T. The words are the person's own where this table takes them,
+ * else they say what the person picked, with its amounts; never the assistant's. Nothing is carried that does not add up.
+ */
+function carryNetted(d: DiffLine, diffs: DiffLine[], opts: ShareInput): SharedRemark | null {
+  if (d.key !== 'gstr9c.12F' && d.key !== 'gstr9c.14T') return null;
+  const left = leftOf(d);
+  const in12C = d.key === 'gstr9c.14T' ? (d.explained?.parts ?? []).filter((p) => p.where === '12C') : [];
+  const full = Object.fromEntries(TAX.map((h) => [h, left[h] + in12C.reduce((a, p) => a + p.amount[h], 0)])) as Record<(typeof TAX)[number], number>;
+  const stops = (text: string) => !!opts.stopped?.(d.key, text);
+  for (const key of ['itc.books', 'dti.year']) {
+    const s = diffs.find((x) => x.key === key);
+    if (!s || !stands(s)) continue;
+    const turn = key === 'itc.books' ? 1 : -1;
+    const all = partDiffs(s.justification, leftOf(s)).map((p) => ({
+      disposition: p.disposition!, amount: { t: 0, ...Object.fromEntries(TAX.map((h) => [h, turn * (p.diff[h] ?? 0)])) } as ValTax,
+    }));
+    if (!all.every((p) => p.disposition && ['t12', 't13', 'prev6a1', 'lapsed', 'drc03'].includes(p.disposition))) continue;
+    const rest = all.filter((p) => p.disposition === 'lapsed' || p.disposition === 'drc03');
+    // ITC below the books is given up, above them paid back; the other way round the words would be wrong.
+    if (!rest.length || !rest.every((p) => TAX.every((h) => (p.disposition === 'lapsed' ? p.amount[h] <= opts.tolerance : p.amount[h] >= -opts.tolerance)))) continue;
+    const comesTo = (parts: typeof all, v: Record<(typeof TAX)[number], number>) => TAX.every((h) => Math.abs(v[h] - parts.reduce((a, p) => a + p.amount[h], 0)) <= opts.tolerance + 1e-9);
+    const whole = d.key === 'gstr9c.14T' && comesTo(all, full);
+    if (!whole && !comesTo(rest, left)) continue;
+    const src = sourceOf(s);
+    const say = (p: (typeof all)[number]): string | null => {
+      if (p.disposition === 'lapsed') return reasonGivenUp(p.amount, opts.financialYear);
+      if (p.disposition === 'drc03') return reasonPaidBack(p.amount, opts.financialYear);
+      const next = whole && p.disposition === 't13' ? reasonClaimedNext(p.amount, opts.financialYear) : null;
+      return next && !stops(next) ? next : null;
+    };
+    const words = whole && !s.justification?.ready && !stops(src.text) ? src.text : all.map(say).filter(Boolean).join('\n');
+    if (words) return { sources: [src], closes: true, traced: true, words, parts: whole ? all : rest, ...(whole ? { whole: true as const } : {}) };
+  }
+  return null;
+}
+
+/**
  * The same cause further down the figures (causeTrace.ts, docs §67). A line that still asks reads the remark of the line
  * its difference comes from; of several that add up to it; or, for a part of its heads, of the one that explains them,
  * and then asks for the rest alone. Where the cause is itself still open it is asked there, once, and this line waits.
@@ -333,8 +382,14 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
     let changed = false;
     const atoms = standing();
     diffs.forEach((d) => {
-      if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance' || d.blanks || d.stopped) return;
+      if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance') return;
       const mine = own(d);
+      // Words that cannot stay, where the reason given at the source would serve: offered, and a person takes them out.
+      if (mine && !d.instead && (d.stopped || d.blanks || d.stale)) {
+        const n = carryNetted(d, diffs, opts);
+        if (n?.words && !sameReason(n.words, mine)) d.instead = { words: n.words, sources: n.sources };
+      }
+      if (d.blanks || d.stopped) return;
       const is9c = isGstr9cLine(d.key);
       // A person's words on GSTR-9C go to the form as written: they are checked again by a person when the figures move.
       if (is9c && (mine || opts.tableText(d.key).trim())) return;
@@ -349,6 +404,8 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
         if (s) { d.shared = { sources: [sourceOf(s)], closes: true, traced: true }; closeLine(d); d.requiresReason = false; changed = true; return; }
       }
       const t = find(d, atoms);
+      const netted = t?.whole ? null : carryNetted(d, diffs, opts);
+      if (netted) { d.shared = netted; d.requiresReason = false; closeLine(d); changed = true; return; }
       if (!t) return;
       const sources = words(t);
       const text = sharedText({ sources });
