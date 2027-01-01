@@ -1,8 +1,9 @@
 // Reads and writes of the one 9/9C pull (annualPull.ts): what is held of every item, and the record of each run.
 import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
 import { areaStatus, classifyArea, GSTR1_JSON_COLS, gstr1JsonProbe, heldRows, rawTable, readAll, yearKey } from '@/lib/heldReturns';
 import { classifyGstr1Json, classifyHeld } from '@/lib/pullState';
-import { heldAnnual, heldFrom, heldKey, marchOf, type AnnualRow, type HeldMap, type PullItem, type PullKey, type RunItem } from './annualPull';
+import { heldAnnual, heldFrom, heldKey, type AnnualRow, type HeldMap, type PullItem, type PullKey, type RunItem } from './annualPull';
 
 type Held = { at: string | null; failedNote: string | null; failedAt: string | null };
 const later = (a: string | null, b: string | null) => (a && (!b || Date.parse(a) > Date.parse(b)) ? a : b);
@@ -98,11 +99,10 @@ export interface PullRun {
   /** Figures put into the working by this run. */
   filled: number;
 }
-type Table = Parameters<typeof supabase.from>[0];
 
 /** The last runs of a client and year, newest first; none where the database has no record yet. */
 export async function loadRuns(clientId: string, financialYear: string, n = 10): Promise<PullRun[]> {
-  const { data, error } = await supabase.from('annual_pull_runs' as Table).select('id, started_at, finished_at, by_name, ext_version, items, kept, filled')
+  const { data, error } = await supabase.from('annual_pull_runs').select('id, started_at, finished_at, by_name, ext_version, items, kept, filled')
     .eq('client_id', clientId).eq('financial_year', financialYear).order('started_at', { ascending: false }).limit(n);
   if (error) { if (/annual_pull_runs/.test(error.message)) return []; throw new Error(error.message); }
   return ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({
@@ -113,11 +113,9 @@ export async function loadRuns(clientId: string, financialYear: string, n = 10):
 
 /** Writes the run as it stands (annual_pull_run_save: the person and the time are the database's own). */
 export async function saveRun(clientId: string, financialYear: string, run: Pick<PullRun, 'id' | 'items' | 'kept' | 'filled' | 'extVersion'>, over: boolean): Promise<void> {
-  const { error } = await supabase.rpc('annual_pull_run_save' as Parameters<typeof supabase.rpc>[0], {
-    p_id: run.id, p_client_id: clientId, p_financial_year: financialYear, p_items: run.items, p_kept: run.kept, p_filled: run.filled,
+  const { error } = await supabase.rpc('annual_pull_run_save', {
+    p_id: run.id, p_client_id: clientId, p_financial_year: financialYear, p_items: run.items as unknown as Json, p_kept: run.kept as unknown as Json, p_filled: run.filled,
     p_ext_version: run.extVersion, p_over: over,
-  } as never);
+  });
   if (error) throw new Error(error.message);
 }
-
-export { marchOf };

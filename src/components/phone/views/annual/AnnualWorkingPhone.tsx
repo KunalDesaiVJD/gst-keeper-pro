@@ -51,6 +51,7 @@ import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/type
 import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { misnamedNonGst, MISNAMED_WHY, rowMessages } from '@/lib/gstr9/rightRows';
 import { AnnualDraftPhone } from './AnnualDraftPhone';
+import { AnnualPullPhone } from './AnnualPullPhone';
 import { AnnualBooksPhone } from './AnnualBooksPhone';
 import { AnnualPapersPhone } from './AnnualPapersPhone';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
@@ -458,7 +459,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
       ) : null}
       {step === 'duties' ? <CarpetSplitPhone /> : null}
       {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}
-      {step === 'portal' && isStaff ? <><AnnualBooksPhone /><AnnualPapersPhone /><AnnualDraftPhone /></> : null}
+      {step === 'portal' && isStaff ? <><AnnualPullPhone /><AnnualBooksPhone /><AnnualPapersPhone /><AnnualDraftPhone /></> : null}
       <ListGroup label={`Differences · ${lines.length}`}>
         {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)
           : <ListRow title="Nothing needs a reason here" sub="Every line ties or is within tolerance" />}

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveChanges } from '@/lib/live/useLive';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronDown, ClipboardCheck, CloudDownload, Loader2 } from 'lucide-react';
+import { ChevronDown, ClipboardCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -37,13 +37,10 @@ import { Note, SectionCard, SourceChip } from '../ui';
 import { InfoBanner } from '@/components/page';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
 import { useWorkspace } from '../WorkspaceContext';
-import type { PullBridge } from './Gstr9Section';
+import { AnnualPullButton } from './AnnualPullDialog';
+import { useAnnualPull } from './annualPullContext';
 import { ImportPreviewDialog } from './ImportPreviewDialog';
 import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGrid';
-import { noPortalLinkToast } from '@/lib/portalLinkToast';
-
-const POLL_MS = 10_000;
-const POLL_MAX = 36;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -92,17 +89,7 @@ const NotActive: React.FC = () => (
   <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground" title="After the client's active period: not pulled or asked for">Not active</Badge>
 );
 
-/**
- * What the GSTR-9 section's Pull needs from this one (19 Dec 2026, Kunal: the year's GSTR-3B are pulled with the
- * GSTR-9 system-computed summary): the months to queue behind gstr9_pull, and `watch` to start waiting for them here,
- * as this section's own Pull does, so the preview opens when they land.
- */
-export interface Gstr3bPullLink {
-  periods: string[];
-  watch: () => void;
-}
-
-export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.MutableRefObject<Gstr3bPullLink | null> }> = ({ bridge, linkRef }) => {
+export const Gstr3bSection: React.FC = () => {
   const { client, financialYear, docs, workings, update, readOnly, canEditSource, activeSpan } = useWorkspace();
   // Typing over a portal figure needs the duty (sourceLock.ts).
   const typeIt = canEditSource ? 'type the figures below' : 'ask someone with the duty Type over source figures to type them';
@@ -118,14 +105,13 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
       .filter((q) => qrmp.includes(q[2]) && q.some((m) => act.includes(m))).map((q) => q[2]);
     return FY_MONTHS.filter((m) => act.includes(m) || qEnd.includes(m));
   }, [activeSpan.months, client.registration_type, workings.ctx.quarterlyEnds]);
-  const pullPeriods = useMemo(() => pullMonths.map((m) => periods[FY_MONTHS.indexOf(m)]), [pullMonths, periods]);
-  const nPull = pullPeriods.length;
+  const nPull = pullMonths.length;
   const monthsWord = nPull === 12 ? 'all 12 months' : `the ${nPull} active month${nPull === 1 ? '' : 's'}`;
 
   const [rows, setRows] = useState<AsFiledReturn[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [polling, setPolling] = useState<{ tries: number; fresh: number } | null>(null);
+  const pulling = !!useAnnualPull()?.run;
   const [preview, setPreview] = useState<Gstr3bImport | null>(null);
   // Kept in the URL (g3btab) so a figure link on the GSTR-9 step can open the right grid.
   const [params, setParams] = useSearchParams();
@@ -138,7 +124,6 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
   const [details, setDetails] = useState(false);
   const anyCess = FY_MONTHS.some((m) => Object.values(portal.months[m]).some((t) => Math.abs(t.x) > 0.004));
   const [showCess, setShowCess] = useState<boolean>(anyCess);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async (): Promise<AsFiledReturn[] | null> => {
     try {
@@ -156,19 +141,12 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    const onFocus = () => { if (!timer.current) void refresh(); };
+    const onFocus = () => { void refresh(); };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);
 
-  useLiveChanges(['gst_filed_returns'], { clientId: client.id, fy: financialYear, own: true, minGapMs: 5_000 }, async () => { if (!timer.current) await refresh(); });
-
-  const stopPoll = useCallback(() => {
-    if (timer.current) clearInterval(timer.current);
-    timer.current = null;
-    setPolling(null);
-  }, []);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  useLiveChanges(['gst_filed_returns'], { clientId: client.id, fy: financialYear, own: true, minGapMs: 5_000 }, async () => { await refresh(); });
 
   const byPeriod = useMemo(() => new Map(rows.map((r) => [r.period, r])), [rows]);
   const monthRows: Array<MonthRow & { period: string }> = FY_MONTHS.map((m, idx) => {
@@ -195,60 +173,6 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
     },
     [financialYear, typeIt],
   );
-
-  const pull = () => {
-    if (readOnly) return;
-    if (!bridge.ready) {
-      noPortalLinkToast('pull from the portal', `Or ${typeIt}.`);
-      return;
-    }
-    if (!nPull) { toast.info('The client was not active in any month of this year; there is nothing to pull.'); return; }
-    bridge.start({ mode: 'gstr3b_pull', period_month: pullPeriods[0], period_months: pullPeriods }, (ok, err) => {
-      if (ok) toast.success(`A GST portal tab is opening — type the CAPTCHA there once; it then reads ${monthsWord} one after another.`);
-      else {
-        stopPoll();
-        toast.error(`Could not start the pull: ${err || 'the extension did not answer'}`);
-      }
-    });
-    watch();
-  };
-
-  /** Wait for the months to land (this section's Pull, or the GSTR-9 Pull that queues them), then open the preview. */
-  const watch = () => {
-    const before = new Map(rows.map((r) => [r.period, `${r.updatedAt ?? ''}|${r.status ?? ''}`]));
-    if (!nPull) return;
-    if (timer.current) clearInterval(timer.current);
-    let tries = 0;
-    setPolling({ tries: 0, fresh: 0 });
-    const run = setInterval(async () => {
-      tries += 1;
-      let list: AsFiledReturn[] | null = null;
-      try {
-        list = await loadAsFiledGstr3b(client.id, financialYear);
-      } catch {
-        list = null;
-      }
-      // "Stop waiting" (or a new pull) while this read was in flight: drop it.
-      if (timer.current !== run) return;
-      const fresh = list ? list.filter((r) => pullPeriods.includes(r.period) && before.get(r.period) !== `${r.updatedAt ?? ''}|${r.status ?? ''}`).length : 0;
-      if (list) setRows(list);
-      setPolling({ tries, fresh });
-      const done = fresh >= pullPeriods.length;
-      if (done || tries >= POLL_MAX * 2) {
-        stopPoll();
-        if (fresh > 0 && list) {
-          toast.success(done ? `As-filed GSTR-3B received for ${monthsWord}.` : `As-filed GSTR-3B received for ${fresh} of ${nPull} months — the rest may not be filed, or the pull stopped early.`);
-          openPreview(list);
-        } else {
-          toast.warning(`No GSTR-3B arrived after 12 minutes. Check the portal tab; you can also ${typeIt}.`);
-        }
-      }
-    }, POLL_MS);
-    timer.current = run;
-  };
-
-  // Kept current every render: the GSTR-9 Pull reads the months and starts the wait through it.
-  if (linkRef) linkRef.current = { periods: pullPeriods, watch };
 
   const changes = useMemo<ImportChange[]>(
     () => (preview ? diffPortalImport(portal, preview.incoming, (p) => describePath(p, financialYear).label) : []),
@@ -327,15 +251,12 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
   return (
     <SectionCard
       title="As-filed GSTR-3B (monthly)"
-      description={<>The GSTR-3B as filed for each month of FY {financialYear}, read from the portal by the browser extension — never the app&apos;s own GSTR-3B. The Pull on the GSTR-9 system computed tab brings {monthsWord} with the GSTR-9, in one portal login.</>}
+      description={<>The GSTR-3B as filed for each month of FY {financialYear}, read from the portal by the browser extension — never the app&apos;s own GSTR-3B. Pull everything for 9/9C brings {monthsWord}, and the months around the year that interest needs.</>}
       excelRef="D&T-OUTPUT L:N · D&T-INPUT X:Z · RCM Part A D9:G20"
       actions={
         !readOnly && (
           <>
-            <Button size="sm" variant="outline" onClick={pull} disabled={!!polling}
-              title="The GSTR-9 system computed tab's Pull already brings these months with the GSTR-9. Use this to pull the GSTR-3B again on its own.">
-              {polling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />} Pull GSTR-3B only
-            </Button>
+            <AnnualPullButton keys={['gstr3b']} variant="outline">Pull GSTR-3B</AnnualPullButton>
             <Button size="sm" variant={pendingCount ? 'default' : 'outline'} onClick={() => openPreview(rows)} disabled={!usableCount}
               title={usableCount ? undefined : 'Nothing pulled yet'}>
               <ClipboardCheck className="mr-1 h-3.5 w-3.5" /> Apply as-filed GSTR-3B{pendingCount ? ` (${pendingCount})` : ''}
@@ -344,21 +265,13 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
         )
       }
     >
-      {polling && (
-        <InfoBanner
-          lead={<span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Waiting for the portal.</span>}
-          action={<Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>}
-        >
-          Type the CAPTCHA in the portal tab. {polling.fresh}/{nPull} months received; checking every 10 s ({polling.tries}/{POLL_MAX * 2}).
-        </InfoBanner>
-      )}
       {loadError && <Note tone="warn">Could not read the pulled GSTR-3B: {loadError}</Note>}
       {activeSpan.endReason && (
         <Note tone="info">
           Part-year working: {activeSpan.label}. Only the active months are pulled and asked for; the months after are marked Not active.
         </Note>
       )}
-      {pendingCount > 0 && !polling && !readOnly && (
+      {pendingCount > 0 && !pulling && !readOnly && (
         <InfoBanner lead={`${pendingCount} month${pendingCount === 1 ? '' : 's'} not in the working yet.`}>
           As-filed GSTR-3B from the portal waits to be applied: use <span className="font-medium">Apply as-filed GSTR-3B</span> to review and bring {pendingCount === 1 ? 'it' : 'them'} in.
         </InfoBanner>

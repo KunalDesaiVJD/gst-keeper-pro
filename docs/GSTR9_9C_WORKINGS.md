@@ -3154,3 +3154,32 @@ amount. By rule, no AI. Words that place nothing ("Checked with the client") and
 No figure of a return is changed by any of this. The papers list these lines under "Reasons still to be written or corrected by a person".
 
 Check: `node scripts/verify-gstr9-itc-words.mjs`, `node scripts/verify-remark-effects.mjs`.
+
+## 88. One portal pull for GSTR-9 / 9C (Kunal, 1 Jan 2027)
+
+Portal data › **Pull everything for 9/9C** replaces the separate pulls: one login brings all that the workings read, in the order of `PULL_ORDER` (`src/lib/gstr9/annualPull.ts`). Every other
+pull button of the 9 / 9C steps opens the same window with its item ticked (`AnnualPullButton`). The refund and demand sync in the Table 15 window stays: it is the Notices module's own.
+
+| Item | Periods |
+|---|---|
+| GSTR-9 system computed with HSN; filed status | This FY; the status of last FY too |
+| Last year's filed GSTR-9 (figures, PDF) and GSTR-9C (PDF) | Last FY |
+| This year's filed GSTR-9 and PDFs | Only once the working is reviewed and locked (§61) |
+| GSTR-3B, cash ledger, credit ledger | March before the FY to now, at most September after the next FY (the span interest needs, §81) |
+| GSTR-2B; Table 8A documents | This FY and next April to November; this FY |
+| DRC-03, refunds, ITC reversal and re-claim statement, RCM statement | As the portal gives them |
+| GSTR-1; GSTR-1A | This FY and next April to November; this FY |
+
+- **It asks once**: what is held, when it was pulled, what it will fetch; then what is missing, everything, or chosen items. "Missing" includes what was not whole, a ledger month read before it
+  ended, and data the portal goes on changing (`STALE_DAYS`).
+- **Nothing that is not there stops it.** Results: Saved, Skipped: not filed, Skipped: not generated, Not applicable, Failed. **A failure is never called "not filed"**: a period with no word from
+  the portal by the end is a failure. A failed item is tried once more after the others (extension 0.21.17, `retry`), then Fetch what is left takes only those. Last year is read *filed only*,
+  so an unfiled year is never opened with Prepare Online.
+- **Figures go in by themselves** where the cell is blank or holds an earlier portal figure (GSTR-9 tables, GSTR-3B months, Tables 17 / 18, Table 15). A typed figure is kept and listed once. A
+  locked, verified or otherwise closed working is not touched: the data is only saved to Reports.
+- **Each run is recorded** (`annual_pull_runs`, written only by `annual_pull_run_save`, `20270103100000`): who, when, every item and period, figures filled and kept. The phone shows the last run;
+  a pull never starts there.
+- Last year's filed PDF is saved where that year was not worked here; a year being worked still waits for its lock (`annual_filed_pull_refusal`).
+
+Checks: `node scripts/verify-annual-pull.mjs`, `extension/test/27-pull-queue.test.mjs`, database test `test_94j_annual_one_pull.sql`. Not yet confirmed on the live portal: last year's
+return pages, and how long a whole pull takes.

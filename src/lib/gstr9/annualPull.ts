@@ -1,4 +1,4 @@
-// The one portal pull for GSTR-9 / 9C (docs/GSTR9_9C_WORKINGS.md §87): what it asks the portal for, in what order,
+// The one portal pull for GSTR-9 / 9C (docs/GSTR9_9C_WORKINGS.md §88): what it asks the portal for, in what order,
 // what is not asked and why, and the result of every item in the same few words everywhere. Pure: the reads are
 // annualPullLoad.ts, the screen AnnualPullProvider.tsx; checked by scripts/verify-annual-pull.mjs.
 //
@@ -54,11 +54,10 @@ export interface PullInput {
   financialYear: string;
   /** Today in India, yyyy-mm-dd. */
   today: string;
-  /** yyyy-mm-dd; the registration's own dates and the day the client left the firm. */
+  /** yyyy-mm-dd; the registration's own dates. "Inactive at hand" is about return filing only, so it plays no part (the firm, 19 Dec 2026). */
   registrationDate?: string | null;
   cancellationDate?: string | null;
-  inactiveFrom?: string | null;
-  /** Quarter-end months filed by a quarterly filer, MM/YYYY: kept although the client left within the quarter. */
+  /** Quarter-end months filed by a quarterly filer, MM/YYYY: kept although the registration ended within the quarter. */
   quarterEnds?: string[];
   /** This FY's working is reviewed and locked: only then is its own filed return asked for. */
   locked: boolean;
@@ -92,9 +91,10 @@ export function pullItems(i: PullInput): PullItem[] {
   const outside = (p: string, close: boolean): string | null => {
     const n = periodNo(p);
     if (i.registrationDate && n < ym(i.registrationDate)) return `Before registration (${dmy(i.registrationDate)})`;
-    if (close && i.quarterEnds?.includes(p)) return null;
-    if (i.cancellationDate && n > ym(i.cancellationDate)) return `After the registration was cancelled (${dmy(i.cancellationDate)})`;
-    if (close && i.inactiveFrom && n >= ym(i.inactiveFrom) && !(n === ym(i.inactiveFrom) && Number(i.inactiveFrom.slice(8, 10)) > 1)) return `After the client's active period (inactive from ${dmy(i.inactiveFrom)})`;
+    if (i.cancellationDate && n > ym(i.cancellationDate)) {
+      if (close && i.quarterEnds?.includes(p) && periodNo(periodPlus(p, -2)) <= ym(i.cancellationDate)) return null;
+      return `After the registration was cancelled (${dmy(i.cancellationDate)})`;
+    }
     return null;
   };
   /** A monthly return: filed after its month ends. */
@@ -293,14 +293,13 @@ export function pullJobs(lines: PullLine[], choice: PullChoice): PullJobOut[] {
 export function pullPayload(jobs: PullJobOut[]) {
   const [first, ...rest] = jobs.map(({ key: _k, ...j }) => j);
   return {
-    ...first, ...(first.period_months.length ? { period_month: first.period_months[0] } : {}), retry: true,
-    ...(rest.length ? { queue: rest } : {}),
+    ...first, ...(first.period_months.length ? { period_month: first.period_months[0] } : {}), retry: true, queue: rest,
   };
 }
 
 // ───────────────────────── The run and its record ─────────────────────────
 
-export interface RunCell { period: string; result: PullResult; note: string | null; at: string | null }
+export interface RunCell { period: string; result: PullResult; note: string | null; at: string | null; /** Asked in this run (the rest were held or do not apply). */ asked?: boolean }
 export interface RunItem { key: PullKey; label: string; cells: RunCell[] }
 /** One job as the extension reports it: done, failed, or not run (refused login, closed tab). */
 export interface JobState { state: 'waiting' | 'running' | 'done' | 'failed' | 'not_run'; note?: string | null }
@@ -327,18 +326,55 @@ export function runItems(jobs: PullJobOut[], lines: PullLine[], sinceMs: number,
         const h = c.held;
         const fresh = !!h?.triedAt && Date.parse(h.triedAt) >= sinceMs;
         if (!h || !fresh || h.result === 'not_asked') {
-          if (!ended) return { period: c.period, result: 'waiting', note: null, at: null };
+          if (!ended) return { period: c.period, result: 'waiting', note: null, at: null, asked: true };
           // Nothing to list is an answer too: a job that ended well and left no row for a list the portal gives whole.
-          if (st?.state === 'done' && !c.period) return { period: '', result: 'saved', note: 'Nothing on the portal', at: null };
-          return { period: c.period, result: 'failed', note: st?.note || (st?.state === 'not_run' ? 'The pull stopped before this was asked.' : 'The portal gave no answer.'), at: null };
+          if (st?.state === 'done' && !c.period) return { period: '', result: 'saved', note: 'Nothing on the portal', at: null, asked: true };
+          return { period: c.period, result: 'failed', note: st?.note || (st?.state === 'not_run' ? 'The pull stopped before this was asked.' : 'The portal gave no answer.'), at: null, asked: true };
         }
         // Figures of an earlier pull kept over a failed one: the run itself failed for it.
-        if (h.result === 'saved' && h.part && h.pulledAt && Date.parse(h.pulledAt) < sinceMs) return { period: c.period, result: 'failed', note: h.note, at: h.triedAt };
-        return { period: c.period, result: h.result, note: h.note, at: h.pulledAt ?? h.triedAt };
+        if (h.result === 'saved' && h.part && h.pulledAt && Date.parse(h.pulledAt) < sinceMs) return { period: c.period, result: 'failed', note: h.note, at: h.triedAt, asked: true };
+        return { period: c.period, result: h.result, note: h.note, at: h.pulledAt ?? h.triedAt, asked: true };
       }),
     }];
   });
 }
+
+/** The jobs of a recorded run, to go on following it after the page was closed and opened again. */
+export const jobsOfRun = (items: RunItem[]): PullJobOut[] => items.flatMap((i) => {
+  const ps = i.cells.filter((c) => c.asked).map((c) => c.period);
+  return ps.length ? [{ key: i.key, mode: MODE[i.key], period_months: ps.filter(Boolean), label: i.label }] : [];
+});
+
+// ───────────────────────── In words ─────────────────────────
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const periodLabel = (p: string): string => (p ? `${MON[Number(p.slice(0, 2)) - 1]} ${p.slice(3)}` : '');
+/** '04/2025, 05/2025, 07/2025' → 'Apr 2025 to May 2025, Jul 2025'. */
+export function periodsLabel(ps: string[]): string {
+  const s = ps.filter(Boolean).sort((a, b) => periodNo(a) - periodNo(b));
+  const runs: string[][] = [];
+  for (const p of s) { const r = runs[runs.length - 1]; if (r && periodPlus(r[r.length - 1], 1) === p) r.push(p); else runs.push([p]); }
+  return runs.map((r) => (r.length > 1 ? `${periodLabel(r[0])} to ${periodLabel(r[r.length - 1])}` : periodLabel(r[0]))).join(', ');
+}
+const YEARLY: PullKey[] = ['calc', 'status', 'ownFiled', 'ownPdf', 'lastFiled', 'lastPdf', 't8a', 'reversal', 'rcm'];
+/** What is held of a line, and when it was last pulled. */
+export function heldWords(l: PullLine): { text: string; at: string | null; whole: boolean } {
+  const can = l.cells.filter((c) => !c.na);
+  if (!can.length) return { text: [...new Set(l.cells.map((c) => c.na))][0] ?? 'Not applicable', at: null, whole: true };
+  const got = can.filter((c) => c.held?.result === 'saved');
+  const at = got.reduce<string | null>((a, c) => later(c.held!.pulledAt, a), null);
+  const notes = [...new Set(can.flatMap((c) => (c.held && c.held.result !== 'not_asked' && (c.held.result !== 'saved' || YEARLY.includes(l.key)) ? [c.held.result === 'saved' ? c.held.note : RESULT_WORDS[c.held.result]] : [])).filter(Boolean))];
+  const one = YEARLY.includes(l.key) || can.length === 1;
+  const text = one ? notes[0] ?? (got.length ? 'Held' : 'Not pulled yet') : `${got.length} of ${can.length} months held`;
+  return { text: String(text), at, whole: !can.some((c) => c.need) };
+}
+/** The cells of a line grouped by one word each, for the details of a line and of a result. */
+export function grouped<T>(cells: Array<{ period: string } & T>, word: (c: { period: string } & T) => string | null): Array<{ word: string; periods: string }> {
+  const m = new Map<string, string[]>();
+  for (const c of cells) { const w = word(c); if (w) m.set(w, [...(m.get(w) ?? []), c.period]); }
+  return [...m].map(([w, ps]) => ({ word: w, periods: periodsLabel(ps) }));
+}
+export const resultWord = (c: RunCell): string => `${RESULT_WORDS[c.result]}${c.note && c.result !== 'saved' ? `: ${c.note.replace(/\.$/, '')}` : ''}`;
 
 export interface RunTally { saved: number; skipped: number; notApplicable: number; failed: number; waiting: number }
 export function tally(items: RunItem[]): RunTally {

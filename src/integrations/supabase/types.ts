@@ -1080,6 +1080,48 @@ export type Database = {
           },
         ]
       }
+      annual_pull_runs: {
+        Row: {
+          id: string
+          client_id: string
+          financial_year: string
+          started_at: string
+          finished_at: string | null
+          by_id: string | null
+          by_name: string | null
+          ext_version: string | null
+          items: Json
+          kept: Json
+          filled: number
+        }
+        Insert: {
+          id: string
+          client_id: string
+          financial_year: string
+          started_at?: string
+          finished_at?: string | null
+          by_id?: string | null
+          by_name?: string | null
+          ext_version?: string | null
+          items?: Json
+          kept?: Json
+          filled?: number
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          financial_year?: string
+          started_at?: string
+          finished_at?: string | null
+          by_id?: string | null
+          by_name?: string | null
+          ext_version?: string | null
+          items?: Json
+          kept?: Json
+          filled?: number
+        }
+        Relationships: []
+      }
       annual_return_carry_forward: {
         Row: {
           cess: number
@@ -13671,6 +13713,10 @@ export type Database = {
           p_client_id: string
           p_answers: Json
         }
+        Returns: undefined
+      }
+      annual_pull_run_save: {
+        Args: { p_id: string; p_client_id: string; p_financial_year: string; p_items: Json; p_kept: Json; p_filled: number; p_ext_version: string | null; p_over: boolean }
         Returns: undefined
       }
       annual_draft_apply: {

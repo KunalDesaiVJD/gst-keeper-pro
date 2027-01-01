@@ -13,6 +13,7 @@ export const LIVE_TABLES = {
     'annual_books_reads',
     'annual_papers',
     'annual_drafts',
+    'annual_pull_runs',
     'annual_ledger_choices',
     'annual_filing_exceptions',
     'annual_return_ai_tables',

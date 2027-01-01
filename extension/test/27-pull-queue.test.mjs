@@ -293,6 +293,13 @@ const q14 = storage.gstk_active_job.pullQueue.id;
 await bgCall('pullQueueNext', { queueId: q14, outcome: 'failed' });
 ok((await bgCall('pullQueueNext', { queueId: q14, outcome: 'done' })).data.next === null, 'no retry unless asked');
 
+// 14b. A Pull of one job asked with retry is a queue of one: the app hears its end.
+reset(); posted.length = 0;
+await bgCall('startSectionPull', { clientId: 'c1', mode: 'drc03', retry: true, queue: [], label: 'DRC-03' });
+const q14b = storage.gstk_active_job.pullQueue;
+ok(q14b && q14b.items.length === 1, 'one job, one queue', q14b);
+ok((await bgCall('pullQueueNext', { queueId: q14b.id, outcome: 'done' })).data.next === null && !storage.gstk_active_job, 'and it ends');
+
 // 15. Last year's GSTR-9, filed only: not filed = its status saved, nothing opened, the Pull goes on.
 const answer = (o) => async (u) => (/formdetails/.test(u) ? new Response(JSON.stringify(o), { status: o.http || 200, headers: { 'content-type': 'application/json' } })
   : /calc/.test(u) ? new Response('{"status":0,"error":{"message":"none"}}', { status: 200 }) : new Response('{}', { status: 200 }));

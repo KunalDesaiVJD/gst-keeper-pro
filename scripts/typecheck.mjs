@@ -122,6 +122,16 @@ if (remarkRules.status !== 0) {
 }
 console.log('verify-gstr9c-remark-rules: OK');
 
+// the one portal pull of GSTR-9 / 9C: what it asks, what it skips, how each result is called (docs/GSTR9_9C_WORKINGS.md §88)
+const annualPullCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-pull.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (annualPullCheck.status !== 0) {
+  process.stdout.write(annualPullCheck.stdout ?? '');
+  process.stderr.write(annualPullCheck.stderr ?? '');
+  console.error('typecheck: FAILED — the one portal pull of GSTR-9 / 9C changed what it asks or how it words a result (src/lib/gstr9/annualPull.ts, docs §88).');
+  process.exit(1);
+}
+console.log('verify-annual-pull: OK');
+
 // one layout per GSTR-9 / 9C difference, its rows adding up; a reason carried into 12F / 14T (docs/GSTR9_9C_WORKINGS.md §86)
 const remarkViewCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-remark-view.mjs')], { cwd: ROOT, encoding: 'utf8' });
 if (remarkViewCheck.status !== 0) {

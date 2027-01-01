@@ -1420,8 +1420,9 @@ const API = {
       ...(info.mode === 'einvoice_year_pull' ? { einvYear: { outcomes: [] } } : {}),
     };
     // 0.20.0: the jobs to run after this one (none from an app before 0.20.0).
-    const pq = Array.isArray(info.queue) && info.queue.length ? await pullQueueBuild(info, c, periods) : null;
-    if (pq && pq.items.length > 1) job.pullQueue = pq;
+    const pq = Array.isArray(info.queue) && (info.queue.length || info.retry === true) ? await pullQueueBuild(info, c, periods) : null;
+    // 0.21.17: a one-job Pull asked with retry is a queue of one, so the app hears its end and a failure is tried again.
+    if (pq && (pq.items.length > 1 || pq.retry)) job.pullQueue = pq;
     const tab = await chrome.tabs.create({ url: 'https://services.gst.gov.in/services/login' });
     job.tabId = tab.id;
     await setActiveJob(job);
