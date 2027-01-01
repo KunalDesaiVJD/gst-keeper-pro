@@ -456,7 +456,7 @@ export const LedgerRegisterView: React.FC<LedgerRegisterViewProps> = ({ table, r
         : flowGroups.map((fg) => ({ label: fg.label, value: money(round2(fg.cols.reduce((a, c) => a + (shownFlows.get(c) ?? 0), 0))) }))),
       ...(closingBalance !== null ? [{ label: 'Closing balance', value: money(closingBalance) }] : []),
     ].slice(0, 8);
-    return { ...t, rows: out, rowKinds: kinds, ...(tones.some((x) => x) ? { rowTones: tones } : { rowTones: undefined }), kpis };
+    return { ...t, extraSheets: table.extraSheets, rows: out, rowKinds: kinds, ...(tones.some((x) => x) ? { rowTones: tones } : { rowTones: undefined }), kpis };
   }
 
   // ── The Debit / Credit toggle: a filter on the Type column ───────────────
@@ -570,6 +570,8 @@ export const LedgerRegisterView: React.FC<LedgerRegisterViewProps> = ({ table, r
           ) : undefined}
         />
 
+        {table.extraSheets?.map((s) => <SheetFold key={s.name} sheet={s} />)}
+
         <LedgerTable
           kit={kit}
           typeCol={typeCol}
@@ -592,6 +594,27 @@ export const LedgerRegisterView: React.FC<LedgerRegisterViewProps> = ({ table, r
     </Card>
   );
 };
+
+// ── The month-wise balance of the cash and credit ledgers, folded above the register ──
+
+const SheetFold: React.FC<{ sheet: NonNullable<ReportTable['extraSheets']>[number] }> = ({ sheet }) => (
+  <details className="shrink-0 rounded-md border">
+    <summary className="cursor-pointer px-3 py-1.5 text-xs font-medium">{sheet.title}</summary>
+    <div className="max-h-72 overflow-auto border-t">
+      <table className={WS_TABLE}>
+        <thead><tr className={WS_TR_HEADING}>{sheet.headers.map((h, i) => <th key={h} className={cn(WS_TD, i > 0 && i < sheet.headers.length - 1 ? 'text-right' : 'text-left')}>{h}</th>)}</tr></thead>
+        <tbody>
+          {sheet.rows.map((r, k) => (
+            <tr key={k} className={sheet.rowKinds?.[k] === 'total' ? WS_TR_TOTAL : undefined}>
+              {r.map((c, i) => <td key={i} className={cn(WS_TD, i > 0 && i < r.length - 1 && 'text-right tabular-nums')}>{typeof c === 'number' ? (/^entries$/i.test(sheet.headers[i]) ? c : money(c)) : c}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {sheet.notes?.map((t) => <p key={t} className="px-3 py-1 text-[11px] text-muted-foreground">{t}</p>)}
+    </div>
+  </details>
+);
 
 // ── The register itself ──────────────────────────────────────────────────
 

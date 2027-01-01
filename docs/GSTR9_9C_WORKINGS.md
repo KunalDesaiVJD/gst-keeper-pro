@@ -3183,3 +3183,30 @@ pull button of the 9 / 9C steps opens the same window with its item ticked (`Ann
 
 Checks: `node scripts/verify-annual-pull.mjs`, `extension/test/27-pull-queue.test.mjs`, database test `test_94j_annual_one_pull.sql`. Not yet confirmed on the live portal: last year's
 return pages, and how long a whole pull takes.
+
+
+## 89. Ledger balances on Payables, and two reports (Kunal, 1 Jan 2027)
+
+Payables shows **what lay in the electronic ledgers** that the interest of §81 was worked on:
+
+- For each GSTR-3B filed late: due date, filing date, tax paid in cash, the lowest cash ledger balance from the due date, and how much of the tax therefore carries no interest.
+- Where wrong credit was tested: the lowest IGST, CGST and SGST credit balance over those days.
+- Both ledgers month by month, March before the FY to now: opening, in, out, closing, when pulled.
+
+`src/lib/gstr9/ledgerMonths.ts` is the one reading of a month, and the law is unchanged: the cash balance relieves only a late GSTR-3B, the credit balance matters only for wrong ITC, and tax left
+out of a return and reverse charge get no relief.
+
+| State | Meaning |
+|---|---|
+| Held | The month's entries follow each other; its closing balance is proved |
+| No entries | The month was pulled and nothing moved; the balance stands |
+| Entries do not follow | A running balance does not follow from the entry or month before: pull again |
+| Not pulled, Pull failed | No figure, and no balance assumed |
+
+- Months pulled whole with no entry after the last one now extend the credit ledger to their end; before, such a client read as "pulled only up to" its last entry.
+- **Cash Ledger and Credit Ledger reports** carry the same table as the sheet "Month-wise balance" (preview, Excel, PDF). The working paper E1 carries it too.
+- **GSTR-9 as Filed** (`src/lib/gstr9/filedG9Tables.ts`): Tables 4 to 14 of the filed return with the form's row numbers. A row that did not come says "Not read"; an amount under a name not known
+  is listed by that name. Table 8 comes from extension 0.21.18; its key names are the offline tool's and not yet seen live.
+- **9/9C Data Pull Status**: every item and period of the one pull (§88), its last pull, the pulls made, and the typed figures kept.
+
+Neither new report has its own Pull: Pull everything for 9/9C is the one way. Check: `node scripts/verify-annual-ledgers.mjs`.

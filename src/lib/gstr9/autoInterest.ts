@@ -20,6 +20,7 @@ import {
 import { gstr3bDueMs, periodNo, periodPlus } from './gstr3bDue';
 import { lateReversalInterest, type ReversalPeriod } from './lateReversal';
 import { cashHeldFrom, readCreditLedger, type LedgerRow } from './ledgerBalance';
+import type { PulledMonths } from './ledgerMonths';
 import { FY_MONTHS, type MonthKey, type Tax } from './types';
 
 /** Workings locked before this keep their payable while locked; the interest is shown beside it, not added. */
@@ -58,6 +59,8 @@ export interface InterestSources {
   returns: InterestReturn[];
   cash: LedgerRow[] | null;
   credit: LedgerRow[] | null;
+  /** Each ledger's months pulled whole, so "no entries" is told from "not pulled". */
+  pulled?: { cash: PulledMonths; credit: PulledMonths };
   /** When they were read (ISO). */
   readAt: string;
 }
@@ -108,7 +111,14 @@ export interface AutoLine {
   /** What the figure rests on, said under it. */
   notes: string[];
 }
+/** The cash ledger balance each late GSTR-3B was tested against. */
+export interface CashUsed { period: string; due: string; filed: string; cash: number; balance: number | null; on: string | null; used: number; why: string | null }
+/** The lowest credit ledger balance (IGST + CGST + SGST) over the days wrong credit was tested. */
+export interface CreditUsed { from: string; to: string; balance: number; on: string }
+
 export interface AutoInterest {
+  cashUsed: CashUsed[];
+  creditUsed: CreditUsed | null;
   lines: AutoLine[];
   /** Interest the working cannot settle without a pull: the most it can be, and what is missing. */
   waiting: Array<{ key: InterestKey; label: string; value: Tax }>;
@@ -238,6 +248,7 @@ export function computeAutoInterest(x: AutoInterestInput): AutoInterest {
   const returns = [...x.src.returns].sort((a, b) => periodNo(a.period) - periodNo(b.period));
   const noRelief: string[] = [];
   const noPayment: string[] = [];
+  const cashUsed: CashUsed[] = [];
   const late: Array<{ period: string; line: InterestLine; left: Tax; less: InterestLine[] }> = [];
   returns.forEach((r) => {
     const filed = filedOf(r.period);
@@ -249,6 +260,7 @@ export function computeAutoInterest(x: AutoInterestInput): AutoInterest {
     const lay = cashHeldFrom(x.src.cash, isoOfMs(due), filed);
     if (!lay.ok && inFy(r.period)) { noRelief.push(r.period); for (let m = periodPlus(r.period, 1); periodNo(m) <= Number(filed.slice(0, 4)) * 100 + Number(filed.slice(5, 7)); m = periodPlus(m, 1)) missing.cash.push(m); }
     const relief = lay.ok ? Math.min(cash, lay.balance) : 0;
+    cashUsed.push({ period: r.period, due: isoOfMs(due), filed, cash, balance: lay.ok ? lay.balance : null, on: lay.ok ? lay.on : null, used: relief, why: lay.ok === false ? lay.why : null });
     const base = splitCash(r2(cash - relief), r.rcm, r.outTax);
     if (!hasTax(base)) return;
     const line: InterestLine = {
@@ -364,11 +376,12 @@ export function computeAutoInterest(x: AutoInterestInput): AutoInterest {
   }));
   let creditWhy: string | null = null;
   let tested: AutoInterest['tested'] = null;
+  let creditUsed: CreditUsed | null = null;
   if (claims.length) {
     const from = claims.reduce((m, c) => (c.active < m ? c.active : m), claims[0].active);
     const last = claims.reduce((m, c) => (c.to > m ? c.to : m), claims[0].to);
     const until = [last, x.src.readAt.slice(0, 10)].sort()[0];
-    const led = readCreditLedger(x.src.credit, from);
+    const led = readCreditLedger(x.src.credit, from, x.src.pulled?.credit);
     creditWhy = led.ok === false ? led.why : daysBetween(dayMs(led.to), dayMs(until)) > 62 ? `the electronic credit ledger is pulled only up to ${dmy(led.to)}` : null;
     if (creditWhy || led.ok === false) {
       for (let m = `${from.slice(5, 7)}/${from.slice(0, 4)}`; periodNo(m) <= Number(until.slice(0, 4)) * 100 + Number(until.slice(5, 7)); m = periodPlus(m, 1)) missing.credit.push(m);
@@ -376,6 +389,10 @@ export function computeAutoInterest(x: AutoInterestInput): AutoInterest {
       if (hasTax(most)) waiting.push({ key: 'itcInterest', value: most, label: `Interest u/s 50(3) on excess ITC, at most: it is due only if the credit was used, and ${creditWhy}` });
     } else {
       const got = utilised(claims, led, dueOf);
+      let low = led.events.filter((e) => e.date <= from).pop()?.balance ?? led.opening;
+      let on = from;
+      led.events.filter((e) => e.date > from && e.date <= until).forEach((e) => { if (e.balance < low) { low = e.balance; on = e.date; } });
+      creditUsed = { from, to: led.to < until ? led.to : until, balance: low, on };
       const ls = itcItems.flatMap((o) => got.get(o.key) ?? []);
       const v = sum(nil(), ...ls.map((l) => l.interest));
       if (hasTax(v)) lines.push({ key: 'itcInterest', value: v, lines: ls, notes: [`Tested against the credit ledger pulled up to ${dmy(led.to)}.`] });
@@ -388,7 +405,7 @@ export function computeAutoInterest(x: AutoInterestInput): AutoInterest {
   }
   const uniq = (a: string[]) => [...new Set(a)].sort((p, q) => periodNo(p) - periodNo(q));
   return {
-    lines, waiting, tested, creditWhy,
+    lines, waiting, tested, creditWhy, cashUsed, creditUsed,
     paidMore: sum(nil(), ...pool.map((p) => p.left)),
     missing: { cash: uniq(missing.cash), credit: uniq(missing.credit), returns: uniq(missing.returns) },
   };

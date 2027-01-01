@@ -234,10 +234,17 @@ const r3b = (period, filedOn, o = {}) => ({ period, filedOn, outTax: head(0, 0),
 const ov = (line, action, amount) => ({ line, action, amount, reason: `Agreed with the client on ${line}`, computed: head(0, 0), byName: 'Partner D', at: AT });
 const ictx = { ...ctx, interestTo: '2026-12-31', interestSrc: { cash: null, credit: null, readAt: AT,
   returns: [r3b('05/2025', '2025-07-10', { outTax: head(0, 50000), cashPaid: 100000 }), r3b('06/2025', '2025-07-20', { interestPaid: head(0, 11.37) })] } };
+const lrow = (month, date, debit, amount, balance, text = '') => ({ month, date, debit, amount, balance, text, pulledAt: AT });
+const withLedgers = X.E.computeWorkings(d, { ...ictx, interestSrc: { ...ictx.interestSrc,
+  cash: [lrow('06/2025', null, null, 0, 501.25, 'Opening Balance'), lrow('06/2025', '2025-06-05', false, 41000, 41501.25), lrow('07/2025', '2025-07-10', true, 41501.25, 0)],
+  pulled: { cash: { '05/2025': { at: AT, error: null }, '08/2025': { at: null, error: 'portal error' } }, credit: {} } } });
 const withInt = (interestOverrides) => build({ workings: X.E.computeWorkings(d, { ...ictx, interestOverrides }) });
 const plain = withInt({});
 const e1 = (ps) => cellsOf(ps.find((p) => p.ref === 'E1'));
 is('6 the late GSTR-3B, the interest it paid and what it rests on', [/May 2025 GSTR-3B filed 20 day/, /Less: interest paid in the Jun 2025 GSTR-3B/, /Cash ledger not pulled/, /rule 88B\(1\)/, /Interest u\/s 50\(3\) on excess ITC, at most/].filter((re) => !re.test(e1(plain).text)).map(String), []);
+const led = e1(build({ workings: withLedgers }));
+is('6 the cash balance used for a late GSTR-3B', [41501.25].filter((x) => !led.nums.includes(x)), []);
+is('6 the running balance: no entries, failed and not pulled apart', ['No entries', 'Pull failed: portal error', 'Not pulled', 'Electronic credit ledger: not pulled'].filter((t) => !led.text.includes(t)), []);
 is('6 on Annexure-3', /INTEREST u\/s 50 ON LATE GSTR-3BS/.test(cellsOf(plain.find((p) => p.ref === 'C4')).text), true);
 const done = withInt({ late3bInterest: ov('late3bInterest', 'exclude', null), r42Interest: ov('r42Interest', 'amend', head(0, 77.31)) });
 is('6 what was left out or amended, by whom and why', ['Left out by Partner D', 'Amount amended by Partner D', 'Agreed with the client on late3bInterest', 'Agreed with the client on r42Interest', 'left out by the firm, see below'].filter((t) => !e1(done).text.includes(t)), []);

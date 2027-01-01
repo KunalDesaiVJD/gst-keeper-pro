@@ -58,6 +58,8 @@ import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { AnnualReversalPhone } from './AnnualReversalPhone';
 import { InterestOverrideControls, OverrideSaid } from '@/components/gstr9/payables/InterestOverrideControls';
 import { isInterestLine } from '@/lib/gstr9/autoInterest';
+import { ledgerMonthName } from '@/lib/gstr9/ledgerMonths';
+import { ledgerLine, useLedgerBook } from '@/components/gstr9/payables/LedgerBalances';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
 import { MONTH_LABEL } from '@/lib/gstr9/engine';
@@ -747,6 +749,8 @@ const PayablesView: React.FC = () => {
   const balance = sumTax(p.totals.balance);
   const lines = (['output', 'input'] as const).flatMap((side) => p[side].components.filter((c) => Math.abs(sumTax(c.value)) >= 0.5 || c.override).map((c) => ({ side, ...c })));
   const live = setOffs.filter((x) => !x.deletedAt);
+  const book = useLedgerBook();
+  const used = p.autoInterest?.cashUsed ?? [];
   return (
     <PhonePage title="Payables" back>
       <KpiTile label={balance > 0.5 ? 'Client still has to pay · holds Review & lock' : 'Still payable'} value={<span className={balance > 0.5 ? 'text-destructive' : undefined}>{inr(balance)}</span>}
@@ -763,6 +767,16 @@ const PayablesView: React.FC = () => {
             trailing={<span className="font-semibold">{inr(sumTax(x.tax))}</span>} />
         )) : <ListRow title="No set-off recorded yet" />}
       </ListGroup>
+      {book && (
+        <ListGroup label="Ledgers behind the interest">
+          <ListRow title="Cash ledger" sub={ledgerLine(book.cash)} />
+          <ListRow title="Credit ledger" sub={ledgerLine(book.credit)} />
+          {used.map((c) => (
+            <ListRow key={c.period} title={`${ledgerMonthName(c.period)} GSTR-3B, filed late`} sub={c.balance === null ? (c.why ?? 'Balance not known') : `${inr(c.balance)} lay in the cash ledger from the due date`}
+              trailing={c.used ? <span className="font-semibold">{inr(c.used)} free</span> : undefined} />
+          ))}
+        </ListGroup>
+      )}
       {p.notCarried.length ? (
         <div role="note" className="flex items-start gap-2 rounded-xl bg-warning/15 px-3.5 py-3 text-[13px]">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />

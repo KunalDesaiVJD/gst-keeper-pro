@@ -50,6 +50,7 @@ import {
 import { buildGstr2aVs2bRecoReport, planGstr2a2bPull } from '@/utils/gstr2aVs2bReports';
 import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns, planGstr3bVsGstr1 } from '@/lib/reportPullPlans';
 import { buildBlockedCreditReport, buildImsReport, buildLiabilityPart2Report, buildTdsTcsCreditReport, planNewPortalPull } from '@/utils/newPortalReports';
+import { buildAnnualPullStatusReport, buildGstr9FiledReport } from '@/utils/annualReturnReports';
 import { buildGstr1YearDocumentsReport } from '@/utils/gstr1YearDocuments';
 import { buildEinvoiceVsGstr1YearReport, planEinvoiceVsGstr1Year } from '@/utils/einvoiceVsGstr1Year';
 import { uploadEinvoiceExcelForYear } from '@/lib/einvoiceYear/importExcel';
@@ -630,6 +631,30 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     periodScope: 'fy',
     pull: { mode: 'rcmliab_pull', needsMonth: true, plan: planOncePerFy('rcmliab_pull', 'RCM Liability/ITC Statement', 'rcm_statement') },
     build: ({ clientId, month }) => buildRcmLedgerPerClient(clientId!, month),
+  },
+  {
+    key: 'gstr9-as-filed',
+    title: 'GSTR-9 as Filed',
+    description: 'The GSTR-9 filed on the portal for the financial year, table by table: Tables 4 to 14 with its ARN and filing date. Pulled by "Pull everything for 9/9C" on Annual Return, Portal data.',
+    icon: ListChecks,
+    category: 'extra',
+    status: 'ready',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    build: ({ clientId, month }) => buildGstr9FiledReport(clientId!, month),
+  },
+  {
+    key: 'annual-return-pull-status',
+    title: '9/9C Data Pull Status',
+    description: 'What is held from the portal for a year\'s GSTR-9 / 9C and what is still missing: every item and period with its last pull, the pulls made, and typed figures kept.',
+    icon: Gauge,
+    category: 'extra',
+    status: 'ready',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    build: ({ clientId, month }) => buildAnnualPullStatusReport(clientId!, month),
   },
   {
     key: 'filing-status-report',

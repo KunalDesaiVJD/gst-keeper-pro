@@ -15,6 +15,7 @@ import { fmtWhen, rupees, sumTax, useGoToStep } from '../overview/steps';
 import PayableAlert from '../payables/PayableAlert';
 import PayableDisclosure from '../payables/PayableDisclosure';
 import InterestWaiting from '../payables/InterestWaiting';
+import { LedgerBalances } from '../payables/LedgerBalances';
 import { InterestDateField } from '../reco/InterestWorking';
 import SetOffDialog from '../payables/SetOffDialog';
 import SetOffRegister from '../payables/SetOffRegister';
@@ -147,6 +148,7 @@ const PayablesStep: React.FC = () => {
         ))}
       </div>
       <InterestWaiting />
+      <LedgerBalances />
       <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
         <span>
           Recomputed live from the current workings: <button type="button" className="text-primary hover:underline" onClick={() => go('annexures')}>Annexure-3</button> (clause 9, RCM, excess ITC, other payments),

@@ -2,6 +2,8 @@
 // electronic credit ledger, all as pulled from the portal (docs/GSTR9_9C_WORKINGS.md §81). Nothing is filled in here.
 import { supabase } from '@/integrations/supabase/client';
 import type { InterestReturn, InterestSources } from './autoInterest';
+import { areaStatus } from '@/lib/heldReturns';
+import { interestPeriods, type PulledMonths } from './ledgerMonths';
 import { periodPlus, periodNo } from './gstr3bDue';
 import type { LedgerRow } from './ledgerBalance';
 import type { Tax } from './types';
@@ -31,14 +33,7 @@ export function read3bForInterest(raw: unknown, period: string, filedOn: string 
   };
 }
 
-/** The March before the FY up to this month (at most the September after the next FY). */
-export function interestPeriods(financialYear: string, today = new Date()): string[] {
-  const y = Number(financialYear.slice(0, 4));
-  const last = Math.min(today.getFullYear() * 100 + today.getMonth() + 1, (y + 2) * 100 + 9);
-  const out: string[] = [];
-  for (let p = `03/${y}`; periodNo(p) <= last; p = periodPlus(p, 1)) out.push(p);
-  return out;
-}
+export { interestPeriods };
 
 const PAGE = 1000;
 /** Every row, a page at a time (one answer holds at most 1,000). */
@@ -52,15 +47,23 @@ async function all<T>(page: (from: number, to: number) => PromiseLike<{ data: T[
   }
 }
 
+/** The last whole pull of each month of a ledger (gst_pull_status). */
+export async function pulledMonths(area: 'cash_ledger' | 'credit_ledger', clientId: string): Promise<PulledMonths> {
+  const out: PulledMonths = {};
+  (await areaStatus(area, [clientId])).forEach((s, k) => { out[k.split('|')[1]] = { at: s.lastOkAt, error: s.ok ? null : s.error ?? 'the pull did not finish' }; });
+  return out;
+}
+
 export async function loadInterestSources(clientId: string, financialYear: string): Promise<InterestSources> {
   const periods = interestPeriods(financialYear);
-  const [returns, cash, credit] = await Promise.all([
+  const [returns, cash, credit, cashPulled, creditPulled] = await Promise.all([
     all((a, b) => supabase.from('gst_filed_returns').select('period_month, filed_date, summary')
       .eq('client_id', clientId).eq('return_type', 'GSTR3B').in('period_month', periods).order('period_month').range(a, b)),
     all((a, b) => supabase.from('gst_cash_ledger_entries').select('id, entry_date, period_month, description, is_debit, igst, cgst, sgst, cess, interest, late_fee, penalty, other_amount, balance, pulled_at')
       .eq('client_id', clientId).in('period_month', periods).order('id').range(a, b)),
     all((a, b) => supabase.from('gst_credit_ledger_transactions').select('id, entry_date, period_month, description, is_debit, igst, cgst, sgst, cess, balance, pulled_at')
       .eq('client_id', clientId).in('period_month', periods).order('id').range(a, b)),
+    pulledMonths('cash_ledger', clientId), pulledMonths('credit_ledger', clientId),
   ]);
   return {
     returns: returns.map((r) => read3bForInterest(r.summary, r.period_month, r.filed_date)).filter((r): r is InterestReturn => !!r),
@@ -74,6 +77,7 @@ export async function loadInterestSources(clientId: string, financialYear: strin
       amount: num(r.igst) + num(r.cgst) + num(r.sgst) + num(r.cess),
       balance: num(r.balance), text: r.description ?? '', pulledAt: r.pulled_at,
     })),
+    pulled: { cash: cashPulled, credit: creditPulled },
     readAt: new Date().toISOString(),
   };
 }

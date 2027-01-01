@@ -132,6 +132,16 @@ if (annualPullCheck.status !== 0) {
 }
 console.log('verify-annual-pull: OK');
 
+// the running cash and credit ledger balances and the GSTR-9 as filed (docs/GSTR9_9C_WORKINGS.md §89)
+const annualLedgersCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-ledgers.mjs')], { cwd: ROOT, encoding: 'utf8' });
+if (annualLedgersCheck.status !== 0) {
+  process.stdout.write(annualLedgersCheck.stdout ?? '');
+  process.stderr.write(annualLedgersCheck.stderr ?? '');
+  console.error('typecheck: FAILED — a ledger balance is shown that its entries do not prove, or a filed GSTR-9 row is read wrongly (src/lib/gstr9/ledgerMonths.ts, filedG9Tables.ts, docs §89).');
+  process.exit(1);
+}
+console.log('verify-annual-ledgers: OK');
+
 // one layout per GSTR-9 / 9C difference, its rows adding up; a reason carried into 12F / 14T (docs/GSTR9_9C_WORKINGS.md §86)
 const remarkViewCheck = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-remark-view.mjs')], { cwd: ROOT, encoding: 'utf8' });
 if (remarkViewCheck.status !== 0) {

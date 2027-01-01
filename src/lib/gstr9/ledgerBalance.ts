@@ -51,7 +51,7 @@ function tail(text: string): number[] | null {
 }
 
 /** Same-day entries in the order their running balances follow each other; null when they do not. */
-function chain(rows: LedgerRow[], start: number | null): LedgerRow[] | null {
+export function chainLedger(rows: LedgerRow[], start: number | null): LedgerRow[] | null {
   const signed = (r: LedgerRow) => (r.debit ? -r.amount : r.amount);
   const tryFrom = (b: number): LedgerRow[] | null => {
     const left = [...rows];
@@ -74,7 +74,7 @@ function chain(rows: LedgerRow[], start: number | null): LedgerRow[] | null {
 }
 
 /** The credit ledger from the last entry on or before `from` onwards, when the pulled entries prove it. */
-export function readCreditLedger(all: LedgerRow[] | null | undefined, from: string): CreditLedger {
+export function readCreditLedger(all: LedgerRow[] | null | undefined, from: string, wholeMonths: Record<string, { at: string | null }> = {}): CreditLedger {
   const rows = (all ?? []).filter((r) => r.date);
   if (!rows.length) return { ok: false, why: 'the electronic credit ledger is not pulled' };
   const seen = new Set<string>();
@@ -93,7 +93,7 @@ export function readCreditLedger(all: LedgerRow[] | null | undefined, from: stri
   let opening = 0;
   const events: CreditEvent[] = [];
   for (const d of use) {
-    const got = chain(days.get(d)!, bal);
+    const got = chainLedger(days.get(d)!, bal);
     if (!got) return { ok: false, why: `the electronic credit ledger pulled has a gap before ${fmt(d)}` };
     for (const r of got) {
       const t = tail(r.text);
@@ -109,7 +109,14 @@ export function readCreditLedger(all: LedgerRow[] | null | undefined, from: stri
       });
     }
   }
-  return { ok: true, from: use[0], to: use[use.length - 1], opening, events };
+  // Months pulled whole after the last entry: nothing moved in them, so the balance stands to their end.
+  let to = use[use.length - 1];
+  for (let m = periodOfDay(to); wholeMonths[m]?.at; m = periodPlus(m, 1)) {
+    const end = new Date(Date.UTC(Number(m.slice(3)), Number(m.slice(0, 2)), 0)).toISOString().slice(0, 10);
+    const day = [end, wholeMonths[m].at!.slice(0, 10)].sort()[0];
+    if (day > to) to = day;
+  }
+  return { ok: true, from: use[0], to, opening, events };
 }
 
 // -------------------------------------------------------------- cash ledger
@@ -135,7 +142,7 @@ export function cashHeldFrom(all: LedgerRow[] | null | undefined, due: string, f
   }
   // The end-of-day balance; where the day's order cannot be told, its lowest, so the relief is never overstated.
   const dayEnd = (list: LedgerRow[], start: number | null): number => {
-    const got = chain(list, start) ?? null;
+    const got = chainLedger(list, start) ?? null;
     return got ? got[got.length - 1].balance : Math.min(...list.map((r) => r.balance));
   };
   const byDay = new Map<string, LedgerRow[]>();
@@ -148,7 +155,7 @@ export function cashHeldFrom(all: LedgerRow[] | null | undefined, due: string, f
     if (d > due && !low) low = { balance: bal, on: due };
     const end = dayEnd(list, bal);
     if (d > due) {
-      const dayLow = chain(list, bal) ? Math.min(...list.map((r) => r.balance)) : end;
+      const dayLow = chainLedger(list, bal) ? Math.min(...list.map((r) => r.balance)) : end;
       if (dayLow < low!.balance) low = { balance: dayLow, on: d };
     }
     bal = end;
