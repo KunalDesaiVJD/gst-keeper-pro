@@ -2,6 +2,17 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2027-01-01 — 0.21.17: one Pull for everything GSTR-9 / 9C needs (v0.21.17)
+
+- **A Pull sent with `retry: true`** tries each job that failed once more, after all the others, and for its failed months alone (`failPeriods`). Other Pulls end as before.
+- **`annual_pdf_pull` may be queued**, by the FY's closing March, like `annual_status_pull`.
+- **`gstr9_pull` with `want: { filedOnly: true }`** reads a filed GSTR-9 only. A year not filed is never opened with Prepare Online: its status is saved (`GSTR9_STATUS`) and the Pull goes on. A status that did not come is a failure, never "not filed". The year's system-computed row is not touched.
+- **`gstr9_8a_pull` with `want: { waitMinutes }`** waits that long for a Table 8A the portal is still preparing, instead of up to an hour; the retry asks for it again.
+- **A long queued Pull survives more logouts:** a month that was read gives the session its count of new logins back.
+- The filed status and the filed PDF pulls ask whose login it is before they save.
+- A failed filed status, filed PDF, GSTR-9 or Table 8A is now reported failed to the page.
+- Tests: `27-pull-queue` (13 to 15); `17-actor-headers` expects 0.21.17. Last year's return pages have not been seen live.
+
 ## 2026-12-30 — 0.21.16: the portal's file button waits for the lock on GSTR-9 / 9C (v0.21.16)
 
 - **`annualguard.js` (new, on its own, nothing shared with the pulls):** on the portal's annual return, GSTR-9 and GSTR-9C pages, a press of PROCEED TO FILE, FILE GSTR-9, FILE GSTR-9C, FILE WITH DSC or FILE WITH EVC asks GST Keeper (`annual_filing_lock_state`) first. A working not locked holds the press, with the client, year, stage and whom it waits for.

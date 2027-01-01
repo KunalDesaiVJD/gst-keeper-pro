@@ -299,14 +299,14 @@ const PULL_QUEUE_MODES = new Set([
   'notices', 'notices_bundle', 'refunds', 'refund_docs', 'drc03', 'applications', 'taxpayerprofile', 'challans',
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'einvoice_year_pull', 'annual_status_pull', 'annual_pdf_pull', 'gstr1a_pull',
   'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // Modes that read a period: a queued job of one of these needs its months.
 const PULL_QUEUE_NEEDS_PERIODS = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'einvoice_year_pull', 'annual_status_pull', 'annual_pdf_pull', 'gstr1a_pull',
   'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // 0.20.2: the GSTR-9 / 9C filed status reads a FY by its closing March (03/YYYY).
@@ -335,7 +335,7 @@ async function pullQueueBuild(info, first, firstPeriods) {
       dropped.push({ index: null, label: pqLabel(e && e.label, (e && typeof e.mode === 'string' && e.mode) || '?', null), mode: (e && typeof e.mode === 'string') ? e.mode : null,
         clientId: null, state: 'not_run', note: 'Not run: the extension cannot queue jobs after a ' + info.mode + ' pull. Pull again for it.' });
     }
-    return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [] };
+    return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [], retry: false };
   }
   for (let i = 0; i < raw.length; i++) {
     const e = raw[i];
@@ -352,7 +352,7 @@ async function pullQueueBuild(info, first, firstPeriods) {
     if (periods.length > 120) { drop('too many months (' + periods.length + ').'); continue; }
     if (periods.some((p) => !PULL_PERIOD_RE.test(p))) { drop('a month is not MM/YYYY.'); continue; }
     if (PULL_QUEUE_NEEDS_PERIODS.has(mode) && !periods.length) { drop('no month to pull.'); continue; }
-    if (mode === 'annual_status_pull' && periods.some((p) => !ANNUAL_PERIOD_RE.test(p))) { drop('a year is not 03/YYYY (the FY\'s closing March).'); continue; }
+    if ((mode === 'annual_status_pull' || mode === 'annual_pdf_pull') && periods.some((p) => !ANNUAL_PERIOD_RE.test(p))) { drop('a year is not 03/YYYY (the FY\'s closing March).'); continue; }
     if (!PULL_CLIENT_ID_RE.test(cid)) { drop('its client id is not valid.'); continue; }
     if (e.want != null && !pqWant(e.want)) { drop('its want is not an object.'); continue; }
     let c = clients.get(cid);
@@ -367,7 +367,15 @@ async function pullQueueBuild(info, first, firstPeriods) {
       creds: { user: c.gst_user_id, name: c.name, gstin: c.gstin, selectedReturns: c.selected_returns || [] },
     });
   }
-  return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [] };
+  // 0.21.17: info.retry (the one Pull for 9/9C): a job that failed is tried once more after the others.
+  // The first job keeps what its second try needs.
+  if (info.retry === true) {
+    Object.assign(items[0], {
+      periods: [...new Set((firstPeriods || []).map((p) => String(p || '').trim()).filter((p) => PULL_PERIOD_RE.test(p)))], want: pqWant(info.want),
+      creds: { user: first.gst_user_id, name: first.name, gstin: first.gstin, selectedReturns: first.selected_returns || [] },
+    });
+  }
+  return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [], retry: info.retry === true };
 }
 const pqPublic = (it) => ({ index: it.index, label: it.label, mode: it.mode, clientId: it.clientId || null, state: it.state === 'started' ? 'failed' : it.state, ...(it.note ? { note: it.note } : {}) });
 let pqSeq = 0;
@@ -418,6 +426,9 @@ async function pullQueueNext(info) {
   if (it && it.state === 'started') {
     it.state = info.outcome === 'failed' ? 'failed' : 'done';
     if (info.note) it.note = pqClip(info.note, 300);
+    else if (it.retried) delete it.note;
+    // 0.21.17: the months that failed: the second try asks those alone.
+    if (it.state === 'failed') it.failPeriods = (Array.isArray(info.failPeriods) ? info.failPeriods : []).map(String).filter((p) => (it.periods || []).includes(p));
     await pullQueueEmit(q, it);
   }
   for (const id of Array.isArray(info.refusedClientIds) ? info.refusedClientIds : []) {
@@ -436,6 +447,16 @@ async function pullQueueNext(info) {
     nx = n;
     q.cur = i;
     break;
+  }
+  // 0.21.17: everything was asked once: a job that failed is tried once more.
+  if (!nx && q.retry) {
+    const i = q.items.findIndex((n) => n.state === 'failed' && !n.retried && n.creds && !q.refused.includes(n.clientId));
+    if (i >= 0) {
+      nx = q.items[i];
+      nx.retried = true;
+      if (nx.failPeriods && nx.failPeriods.length) nx.periods = nx.failPeriods;
+      q.cur = i;
+    }
   }
   if (!nx) {
     q.cur = q.items.length;

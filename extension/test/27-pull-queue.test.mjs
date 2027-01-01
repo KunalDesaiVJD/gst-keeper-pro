@@ -104,6 +104,7 @@ function makeDocument(opts) {
   };
 }
 let lastHref = null;
+const saved = [];
 async function runPage(href, opts = {}) {
   const document = makeDocument(opts);
   const location = { get href() { return href; }, set href(v) { lastHref = v; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
@@ -117,9 +118,12 @@ async function runPage(href, opts = {}) {
       whoami: async () => ({ tabId: 1 }), logClientSync: async () => null, logStep: async () => null,
       getPortalPassword: async () => null, focusTab: async () => true, backgroundTab: async () => true,
       einvoiceExcelLatest: async () => opts.latest(),
+      getFiledReturnHead: async () => null,
+      upsertFiledReturn: async (...a) => { saved.push(a); },
       pullQueueNext: (info) => bgCall('pullQueueNext', info).then((r) => r.data),
     },
     jspdf: {},
+    ...(opts.fetch ? { fetch: opts.fetch, AbortController } : {}),
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox; sandbox.self = sandbox;
   lastHref = null;
@@ -262,6 +266,48 @@ ok(r11.data.queued === 0 && !storage.gstk_active_job.pullQueue && progress().len
 filedPatches.length = 0;
 const r12 = await bgCall('upsertFiledReturn', 'c1', '04/2025', 'GSTR3B', { status: 'Filed', updated_at: 'x', pulled_at: 'y' });
 ok(r12.ok && filedPatches.length === 2 && 'pulled_at' in filedPatches[0] && !('pulled_at' in filedPatches[1]) && filedPatches[1].status === 'Filed', 'no pulled_at column: saved without it', { r12, filedPatches });
+
+// ── 0.21.17: the one Pull for 9/9C ──────────────────────────────────────────
+// 13. retry: a job that failed is tried once more after the others, for its failed months alone; then the Pull ends.
+reset(); posted.length = 0;
+await bgCall('startSectionPull', { clientId: 'c1', mode: 'gstr3b_pull', period_months: ['04/2025', '05/2025', '06/2025'], retry: true, label: '3B',
+  queue: [{ mode: 'annual_pdf_pull', period_months: ['03/2025'], label: 'PDF' }, { mode: 'cashledger', period_months: ['04/2025'], label: 'cash' }, { mode: 'annual_pdf_pull', period_months: ['04/2025'] }] });
+ok(storage.gstk_active_job.pullQueue.items.length === 3 && storage.gstk_active_job.pullQueue.dropped.length === 1, 'the filed PDF pull is queued, by its closing March only', storage.gstk_active_job.pullQueue);
+const q13 = storage.gstk_active_job.pullQueue.id;
+const n13 = async (o) => (await bgCall('pullQueueNext', { queueId: q13, ...o })).data;
+const a13 = await n13({ outcome: 'failed', note: 'May', failPeriods: ['05/2025'] });
+const b13 = await n13({ outcome: 'done' });
+const c13 = await n13({ outcome: 'failed', note: 'cash' });
+ok(a13.next.index === 1 && b13.next.index === 2 && c13.next.index === 0 && storage.gstk_active_job.mode === 'gstr3b_pull'
+  && storage.gstk_active_job.periods.join() === '05/2025' && storage.gstk_active_job.clients[0].creds.user === 'u', 'after the last job the failed month alone is asked again', storage.gstk_active_job);
+const d13 = await n13({ outcome: 'done' });
+ok(d13.next.index === 2 && storage.gstk_active_job.periods.join() === '04/2025', 'then the other failed job, whole', d13);
+const e13 = await n13({ outcome: 'failed', note: 'cash again' });
+await tick();
+ok(e13.next === null && !storage.gstk_active_job && done().results.slice(0, 3).map((r) => r.state).join() === 'done,done,failed' && !done().results[0].note, 'tried twice, never a third time', done());
+
+// 14. Without retry a failed job is not tried again (every other Pull, as before).
+reset(); posted.length = 0;
+await bgCall('startSectionPull', { clientId: 'c1', mode: 'gstr3b_pull', period_months: ['04/2025'], queue: [{ mode: 'gstr1_pull', period_months: ['04/2025'] }] });
+const q14 = storage.gstk_active_job.pullQueue.id;
+await bgCall('pullQueueNext', { queueId: q14, outcome: 'failed' });
+ok((await bgCall('pullQueueNext', { queueId: q14, outcome: 'done' })).data.next === null, 'no retry unless asked');
+
+// 15. Last year's GSTR-9, filed only: not filed = its status saved, nothing opened, the Pull goes on.
+const answer = (o) => async (u) => (/formdetails/.test(u) ? new Response(JSON.stringify(o), { status: o.http || 200, headers: { 'content-type': 'application/json' } })
+  : /calc/.test(u) ? new Response('{"status":0,"error":{"message":"none"}}', { status: 200 }) : new Response('{}', { status: 200 }));
+const lastYear = async (o) => {
+  reset(); posted.length = 0; saved.length = 0;
+  await bgCall('startSectionPull', { clientId: 'c1', mode: 'gstr9_pull', period_months: ['03/2025'], want: { filedOnly: true }, retry: true, queue: [{ mode: 'cashledger', period_months: ['04/2025'] }] });
+  storage.gstk_active_job.step = 'gstr9_pull';
+  await runPage('https://return.gst.gov.in/returns2/auth/annualreturn', { fetch: answer(o) });
+  await tick();
+};
+await lastYear({ status: 1, data: { status: 'NF' } });
+ok(saved.length === 1 && saved[0][2] === 'GSTR9_STATUS' && saved[0][3].status === 'Not filed', 'not filed: the status row alone is saved', saved);
+ok(storage.gstk_active_job && storage.gstk_active_job.mode === 'cashledger' && progress().some((p) => p.index === 0 && p.state === 'done'), 'not filed is not a failure: on to the next job', progress());
+await lastYear({ status: 0, error: { message: 'GSTN-EXEC1003' } });
+ok(saved[0] && /^PULL FAILED/.test(saved[0][3].status) && progress().some((p) => p.index === 0 && p.state === 'failed'), 'a status that did not come is a failure, never "not filed"', { saved, p: progress() });
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

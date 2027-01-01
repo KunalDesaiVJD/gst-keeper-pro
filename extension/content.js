@@ -462,7 +462,7 @@
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-3B', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr9_pull') {
         // updated_at too: the Annual Return page polls for a row newer than its click.
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-9', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, job.want && job.want.filedOnly ? 'GSTR9_FILED' : 'GSTR9_CALC', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-9', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'annual_status') {
         // 0.20.2: both rows say so (updated_at: the Annual Return dashboard polls for a row newer than its click).
         for (const rt of ['GSTR9_STATUS', 'GSTR9C_STATUS']) {
@@ -630,7 +630,7 @@
   function pqOutcome(j, opts) {
     const o = opts || {};
     const refusedClientIds = (j.loginRefused || []).map((r) => r && r.clientId).filter(Boolean);
-    const base = { queueId: j.pullQueue.id, refusedClientIds };
+    const base = { queueId: j.pullQueue.id, refusedClientIds, failPeriods: j.pqFailPeriods || [] };
     if (o.stopped) return { ...base, outcome: 'stopped', note: String(o.stopped) };
     const b = document.getElementById('gstk-banner');
     const red = !!(b && b.gstkColor === '#dc2626');
@@ -666,6 +666,13 @@
   // the dashboard for the next period). Only once every period is done does
   // this fall through to the next client (log out first), or finish.
   async function advance(job) {
+    // 0.21.17: a queued Pull remembers which months failed (they alone are asked
+    // again), and a month that was read gives the session its full count of
+    // new logins back, so a long Pull survives more than two logouts.
+    if (job && job.pullQueue) {
+      if (job.pqFail && job.pqFail !== job.pqFailSeen) { job.pqFailSeen = job.pqFail; job.pqFailPeriods = [...(job.pqFailPeriods || []), job.period]; }
+      else if ((job.retries || 0) <= 2) delete job.retries;
+    }
     // 0.21.13: another client's login was found while saving: this client's remaining months are not read from it.
     if (job && job.otherLogin && job.clients && job.clients[job.idx || 0]) {
       const why = job.otherLogin;
@@ -6252,6 +6259,17 @@
   async function handleGstr9Pull(job, cur, progress) {
     if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = G9_PAGE(); return; }
     const failGstr9 = async (reason) => {
+      job.pqFail = 'GSTR-9 ' + job.period + ': ' + reason;
+      // 0.21.17: last year's filed-only read says so on the filed row, never on the system-computed one.
+      if (job.want && job.want.filedOnly) {
+        try {
+          const at = new Date().toISOString();
+          const held = await GSTKdb.getFiledReturnHead(cur.clientId, job.period, 'GSTR9_FILED');
+          await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_FILED', held && /^Filed/.test(held.status || '')
+            ? { last_error: 'PULL FAILED: ' + reason, last_error_at: at, updated_at: at } : { status: 'PULL FAILED: ' + reason, updated_at: at });
+        } catch (e2) { /* diagnostic only */ }
+        return;
+      }
       try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', { status: 'PULL FAILED: ' + reason, updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
     };
     const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
@@ -6300,6 +6318,34 @@
       if (fr.ok) { const fj = await fr.json(); if (fj && fj.status === 1) form = fj.data; }
     } catch (e) { /* only ARN / filed date / status come from here */ }
     const isFiled = !!(form && form.status === 'FIL');
+
+    // 0.21.17: last year's filed return (want.filedOnly): a year not filed is
+    // never opened with Prepare Online. Its filed status is saved and the Pull
+    // goes on; a status that could not be read is a failure, never "not filed".
+    const filedOnly = !!(job.want && job.want.filedOnly);
+    if (filedOnly && !isFiled) {
+      const answer = await annualFormDetails(retPeriod, 'GSTR9');
+      const patch = annualStatusPatch('GSTR9', answer, new Date().toISOString(), EXT_VERSION);
+      if (patch.status !== 'Filed') {
+        delete job.g9;
+        const unsaved = await otherLogin(job, cur, null, true) || await saveFiledReturn(job, cur, 'GSTR9_STATUS', patch);
+        if (!answer.data) job.pqFail = 'GSTR-9 FY ' + fyLabel + ': ' + patch.status;
+        banner('GSTR-9 FY ' + fyLabel + ': ' + (answer.data ? 'not filed on the portal (' + patch.status + '), so there is nothing to read' : patch.status)
+          + (unsaved ? ' · not saved: ' + unsaved : '') + '.' + progress, answer.data && !unsaved ? '#f59e0b' : '#dc2626');
+        await sleep(1200);
+        await advance(job);
+        return;
+      }
+      // Filed after all: the first answer did not come. Read again from the top.
+      job.g9FormTries = (job.g9FormTries || 0) + 1;
+      if (job.g9FormTries <= 2) { await setJob(job); await sleep(1500); location.href = G9_PAGE(); return; }
+      delete job.g9;
+      delete job.g9FormTries;
+      job.pqFail = 'GSTR-9 FY ' + fyLabel + ': filed, but its form details did not come twice';
+      banner(job.pqFail + '.' + progress, '#dc2626');
+      await advance(job);
+      return;
+    }
 
     // What the page has loaded for this year so far (this visit and any before).
     const merged = () => {
@@ -6404,7 +6450,7 @@
     if (!g9HasCalc(calc)) { const c = await fromSections(); if (c) calc = c; }
     let seen = merged();
     const needFiled = () => isFiled && !g9Detail7(seen.filed.table7);
-    const needCalc = () => !g9HasCalc(calc) && !g9HasCalc(seen.calc);
+    const needCalc = () => !filedOnly && !g9HasCalc(calc) && !g9HasCalc(seen.calc);
 
     // Open the GSTR-9 on the Annual Return page and let the page load it.
     if (needFiled() || needCalc()) {
@@ -6548,7 +6594,7 @@
     const status = form ? (form.status === 'FIL' ? 'Filed' : (form.status ? String(form.status) : 'Not filed')) : (arn ? 'Filed' : 'Not filed');
     delete job.g9;
     await setJob(job);
-    if (!calc && !filed) {
+    if (filedOnly ? !filed : (!calc && !filed)) {
       banner('GSTR-9 FY ' + fyLabel + ': the portal gave no figures (' + (calcRes.err || 'empty') + '). ' + how + progress, '#dc2626');
       await failGstr9((calcRes.err || 'no figures') + ' · ' + how);
       await sleep(2500);
@@ -6559,7 +6605,7 @@
     if (other9) { banner(other9 + progress, '#dc2626'); await failGstr9(other9); await sleep(2500); await advance(job); return; }
     const base = { arn, filed_date: filedOn ? ddmmyyyyToIso(String(filedOn).replace(/-/g, '/')) : null, status, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() };
     try {
-      if (calc) {
+      if (calc && !filedOnly) {
         await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', {
           ...base, summary: g9HasCalc(calc) ? calc : Object.assign({}, calc, { _captures: seen.raw.slice(0, 20) }),
           status: g9HasCalc(calc) ? status : status + ' · system-computed Tables 4 to 6 not yet available on the portal · ' + how,
@@ -6573,6 +6619,7 @@
       }
       else if (isFiled) await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_FILED', { status: 'PULL FAILED: Table 7 not loaded · ' + how, updated_at: new Date().toISOString() });
     } catch (e) {
+      job.pqFail = 'GSTR-9 FY ' + fyLabel + ': read, but not saved: ' + ((e && e.message) || 'unknown error');
       banner('GSTR-9: read from the portal but could not be saved (' + ((e && e.message) || 'unknown error') + ').' + progress, '#dc2626');
       await sleep(2000);
       await advance(job);
@@ -6663,6 +6710,9 @@
     const lines = ['STEP: GSTR-9 / 9C filed status  (' + location.pathname + ')', 'rtn_prd           : ' + retPeriod];
     const said = [];
     let failed = 0;
+    // 0.21.17: a status names no GSTIN, so the login is asked before it is saved.
+    const other = await otherLogin(job, cur, null, true);
+    if (other) { banner('FY ' + fyLabel + ' filed status: ' + other + progress, '#dc2626'); await sleep(2000); await advance(job); return; }
     for (const [rtnTyp, rowType, label] of [['GSTR9', 'GSTR9_STATUS', 'GSTR-9'], ['GSTR9C', 'GSTR9C_STATUS', 'GSTR-9C']]) {
       const answer = await annualFormDetails(retPeriod, rtnTyp);
       const now = new Date().toISOString();
@@ -6677,6 +6727,7 @@
       lines.push('  portal answered  : ' + JSON.stringify(answer.data || { err: answer.err, raw: answer.raw }).slice(0, 400));
     }
     debugPanel(lines);
+    if (failed) job.pqFail = 'FY ' + fyLabel + ' filed status: ' + said.join(' · ');
     banner('FY ' + fyLabel + ' → ' + said.join(' · ') + progress, failed ? '#d97706' : '#16a34a');
     await sleep(1200);
     await advance(job);
@@ -6769,6 +6820,7 @@
       if (st.idx < APDF_FORMS.length) { location.href = G9_PAGE(); return; }
       const said = APDF_FORMS.map((f) => f.returnType + ': ' + ((st.forms[f.rtnTyp] && st.forms[f.rtnTyp].said) || '—')).join(' · ');
       banner('FY ' + fyLabel + ' → ' + said + progress, /FAILED/.test(said) ? '#d97706' : '#16a34a');
+      if (/FAILED/.test(said)) job.pqFail = 'FY ' + fyLabel + ': ' + said;
       delete job.apdf;
       await setJob(job);
       await sleep(1500);
@@ -6779,6 +6831,8 @@
     if (st.phase === 'status') {
       banner('FY ' + fyLabel + ': reading the GSTR-9 / 9C filed status…' + progress);
       await sleep(2500);
+      const other = await otherLogin(job, cur, null, true); // 0.21.17: as in handleAnnualStatus
+      if (other) { delete job.apdf; banner('FY ' + fyLabel + ' filed PDF: ' + other + progress, '#dc2626'); await sleep(2000); await advance(job); return; }
       for (const form of APDF_FORMS) {
         const answer = await annualFormDetails(retPeriod, form.rtnTyp);
         const patch = annualStatusPatch(form.rtnTyp, answer, new Date().toISOString(), EXT_VERSION);
@@ -7064,7 +7118,7 @@
       g8.firstAskedAt = g8.firstAskedAt || g8.pressedAt;
       g8.asks = (g8.asks || 0) + 1;
       await setJob(job);
-      if (Date.now() - g8.firstAskedAt < G8A_MAX_MS()) {
+      if (Date.now() - g8.firstAskedAt < (job.want && job.want.waitMinutes > 0 ? Math.min(60, job.want.waitMinutes) * 60000 : G8A_MAX_MS())) {
         const next = Date.now() + G8A_RETRY_MS();
         let beat = 0;
         while ((Date.now() < next || g8aDlPending(g8.dl)) && !files.length) {
@@ -7120,6 +7174,8 @@
         : g8aDlFailed(g8.dl) ? 'PULL FAILED: ' + how
         : g8.asks || /request|accepted|generat|try (again|after)/i.test(words) ? 'REQUESTED: ' + how
           : 'PULL FAILED: ' + how;
+      // 0.21.17: still being prepared (or failed) is not done: the one Pull asks once more at the end.
+      if (!/^NO DATA/.test(status)) job.pqFail = 'Table 8A, FY ' + fyLabel + ': ' + (/^REQUESTED/.test(status) ? 'the portal is still preparing it' : status);
       banner('Table 8A, FY ' + fyLabel + ': no file came from the portal. ' + how + progress, /^NO DATA|^REQUESTED/.test(status) ? '#f59e0b' : '#dc2626');
       if (/^NO DATA/.test(status)) {
         // The portal says the year has no 8A documents: an empty 8A, saved as such.
