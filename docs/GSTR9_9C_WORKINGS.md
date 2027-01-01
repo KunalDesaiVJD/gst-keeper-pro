@@ -3010,3 +3010,20 @@ working comes from it**.
 - Not yet run against a real Tally: the requests follow a published open source loader, and were tested on a pretend Tally.
 
 Check: `node helper/test/tally.test.mjs`, database test `test_94g_annual_books.sql`.
+
+## 83. Supporting papers (Kunal, 1 Jan 2027; phase 2 of preparing 9/9C from Tally and papers)
+
+Portal data › **Papers** (and the same step on the phone, a photo too) keeps any file of the client for the year and says of each: **Read**, **Read in part** (with what was missed)
+or **Not read** (with the reason and what to do). **No figure of a working comes from it** yet.
+
+- **Reading** is in the browser (`src/lib/gstr9/papers/readPaper.ts`), with no AI: Excel, CSV, Tally's Excel and XML exports, portal JSON, typed PDF, Word (.docx), text; a ZIP is opened and
+  each file listed by itself. Every sheet, page, cell or file left out is named, never skipped silently. Limits: 50 MB a file, 20,000 rows a sheet, 300 pages a PDF.
+- **Scans and photos** are kept as Not read, their pages listed. A scan that carries a text layer from a scanner's own text recognition reads as typed: its figures are not proven.
+- A password, an old .doc, a damaged file or a raw Tally backup is Not read, with what to do.
+- **What it is** is guessed from the paper's first lines, then its name; a person may change it, and says it where nothing was found. A return or challan of another GSTIN is pointed out.
+- **Storage** `annual-return-papers` is private: a file opens only through its short link (`doc-open`), which checks the person and the client. Files that could run in a browser are
+  stored as plain downloads. The same file twice is refused. Removing takes a paper off the list (by who added it, or the duty `read_tally_books`); the file and the name stay.
+- The DRC-03 / GSTR-3B copies (`annual-return-evidence`) were in public storage; they are private since `20270102110000_annual_papers.sql`.
+- Paper B9 lists the papers, what each is and what was not read.
+
+Check: `node scripts/verify-annual-papers.mjs`, database test `test_94h_annual_papers.sql`.

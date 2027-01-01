@@ -22,7 +22,7 @@ const { LiveStore, matches, LIVE } = await load('src/lib/live/liveStore.ts');
 
 // Tables that are not live, on purpose (private, logs, housekeeping), made after 22 Dec 2026.
 // gst_filed_returns_set_aside: read by no screen, only in the SQL editor.
-const NOT_LIVE = new Set(['live_changes', 'gst_filed_returns_set_aside', 'annual_books_ledgers', 'annual_books_chunks', 'annual_books_tickets']);
+const NOT_LIVE = new Set(['live_changes', 'gst_filed_returns_set_aside', 'annual_books_ledgers', 'annual_books_chunks', 'annual_books_tickets', 'annual_paper_parts']);
 
 // 1, 2
 const FIRST = '20261222130000_live_updates.sql';

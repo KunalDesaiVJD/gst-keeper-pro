@@ -1499,6 +1499,102 @@ export type Database = {
         }
         Relationships: []
       }
+      annual_papers: {
+        Row: {
+          id: string
+          client_id: string
+          financial_year: string
+          name: string
+          path: string
+          size: number
+          sha256: string
+          from_zip: string | null
+          status: string
+          reason: string | null
+          missed: string[]
+          scan_pages: number[]
+          gstins: string[]
+          paper_type: string | null
+          type_by: string | null
+          parts: number
+          parts_saved: number
+          uploaded_by: string | null
+          uploaded_by_name: string | null
+          uploaded_at: string
+          removed_at: string | null
+          removed_by_name: string | null
+        }
+        Insert: {
+          id?: string
+          client_id?: string
+          financial_year?: string
+          name?: string
+          path?: string
+          size?: number
+          sha256?: string
+          from_zip?: string | null
+          status?: string
+          reason?: string | null
+          missed?: string[]
+          scan_pages?: number[]
+          gstins?: string[]
+          paper_type?: string | null
+          type_by?: string | null
+          parts?: number
+          parts_saved?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+          uploaded_at?: string
+          removed_at?: string | null
+          removed_by_name?: string | null
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          financial_year?: string
+          name?: string
+          path?: string
+          size?: number
+          sha256?: string
+          from_zip?: string | null
+          status?: string
+          reason?: string | null
+          missed?: string[]
+          scan_pages?: number[]
+          gstins?: string[]
+          paper_type?: string | null
+          type_by?: string | null
+          parts?: number
+          parts_saved?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+          uploaded_at?: string
+          removed_at?: string | null
+          removed_by_name?: string | null
+        }
+        Relationships: []
+      }
+      annual_paper_parts: {
+        Row: {
+          paper_id: string
+          client_id: string
+          seq: number
+          part: Json
+        }
+        Insert: {
+          paper_id?: string
+          client_id?: string
+          seq?: number
+          part?: Json
+        }
+        Update: {
+          paper_id?: string
+          client_id?: string
+          seq?: number
+          part?: Json
+        }
+        Relationships: []
+      }
       annual_books_chunks: {
         Row: {
           read_id: string
@@ -13496,6 +13592,35 @@ export type Database = {
           p_fresh?: boolean
         }
         Returns: Json
+      }
+      annual_paper_add: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_paper: Json
+        }
+        Returns: string
+      }
+      annual_paper_add_parts: {
+        Args: {
+          p_paper_id: string
+          p_from: number
+          p_parts: Json
+        }
+        Returns: number
+      }
+      annual_paper_set_type: {
+        Args: {
+          p_paper_id: string
+          p_type: string
+        }
+        Returns: undefined
+      }
+      annual_paper_remove: {
+        Args: {
+          p_paper_id: string
+        }
+        Returns: undefined
       }
       annual_books_save_masters: {
         Args: {
