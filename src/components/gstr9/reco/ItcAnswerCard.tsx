@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/gstr9/badge';
 import { InfoBanner } from '@/components/page';
 import type { Tax } from '@/lib/gstr9/types';
-import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
+import { RemarkVerdictLine } from '../remarks/DifferencePanel';
 import { useWorkspace } from '../WorkspaceContext';
 import { SectionCard } from '../ui';
 import { fmtMoney } from '../grid/money';
@@ -101,7 +101,7 @@ export const ItcAnswerCard: React.FC = () => {
                 aria-label="Remark"
                 placeholder={pick === 'no' ? 'Why Table 13 differs, e.g. which invoices will not be claimed and why' : 'Remark'}
               />
-              {pick === 'no' && line && <RemarkTallyNote line={line} remark={draft} />}
+              {pick === 'no' && line && draft.trim() && <RemarkVerdictLine line={line} remark={draft} />}
               {canEditReasons && !(readOnly && pick === 'yes') && (
                 <div className="flex items-center justify-end gap-3">
                   {why && <span className="text-xs text-muted-foreground">{why}</span>}

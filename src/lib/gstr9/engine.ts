@@ -220,6 +220,9 @@ export type StepKey =
   // 14 Help (docs §58) lists what looks wrong on the other steps; no difference line sits on it.
   | 'help';
 
+/** One thing the working explains by itself: what, the row that reports it, and its amount on the line's own side. */
+export interface ExplainedPart { label: string; where: string; amount: Tax }
+
 export interface DiffLine {
   /** Stable key — justifications are stored against it. */
   key: string;
@@ -270,7 +273,7 @@ export interface DiffLine {
    * said on screen and in the working papers, never written in Table 13 or 15 by the working.
    * `mayWrite` (14T): what a person may still give a remark for, that part included; the remark stays while this differs.
    */
-  explained?: { text: string; residual: ValTax; reported?: string; mayWrite?: ValTax };
+  explained?: { text: string; residual: ValTax; reported?: string; mayWrite?: ValTax; parts?: ExplainedPart[] };
   /** The remark holds what the rules keep out of a GSTR-9C remark (remarkRules.ts, docs §84): why. The line stays open. */
   stopped?: string;
   /** 12F only: ITC the form has already taken off on a row of its own (12C), so a remark on what is left must not name it. */
@@ -326,6 +329,8 @@ export interface DiffLine {
   paidIn3b?: boolean;
   /** The remark written on another line for the same money (sharedRemarks.ts, 30 Dec 2026, docs §55). Only while this line has none of its own. */
   shared?: SharedRemark;
+  /** Its own remark cannot stay, and the reason at the source would serve once it is taken out (docs §86). */
+  instead?: { words: string; sources: SharedRemark['sources'] };
   /** The remark still holds a blank ("[ARN]"), so it closes nothing (remarkBlanks.ts, docs §56): what to fill. */
   blanks?: string;
 }
@@ -2138,7 +2143,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const c12F = subT(c12E, c12D);
   // Only a 12B that follows GSTR-9 is explained by itself; a typed-over one is the person's to explain.
   const c12BAuto = itc12On && (C.t12B === null || C.t12B === undefined);
-  const c13Of12B = c12BAuto ? reason12B(c12B, ctx.financialYear) : null;
+  const c13Of12B = c12BAuto ? reason12B(c12B, ctx.financialYear, !!ctx.c9RemarkLegacy) : null;
   // The books (12A) hold the ITC before the residential-area reversal, 12E after it: Table 13 says so by itself (docs §48).
   const c13OfCarpet = carpetBooksOn ? reasonCarpetBooks(carpetInBooks, ctx.financialYear) : null;
   const c13OfBu = isNonZeroT(buInBooks) ? reasonBu(buInBooks, ctx.financialYear) : null;
@@ -2170,6 +2175,18 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // name it; on 14T, which has no row for it, a person may.
   const said12F = noItc ? null : reportedIn12F(c12Left, c12C, next12C.t13, suspendedNet, ctx.financialYear);
   const said14T = noItc ? null : reportedIn14(c14Left, c12C, ctx.financialYear);
+
+  // The same, as rows with amounts on the line's own side, for the one layout every difference has (remarkView.ts, docs §86).
+  const knownParts = (b12: boolean, rest: boolean): ExplainedPart[] => [
+    ...(b12 && c13Of12B ? [{ label: 'Earlier FY\'s ITC, claimed or given back this year', where: '12B', amount: negT(c12B) }] : []),
+    ...(c13OfCarpet ? [{ label: 'Residential-area reversal', where: '7C / 7D', amount: negT(carpetInBooks) }] : []),
+    ...(c13OfBu ? [{ label: 'Reversed on BU', where: 'Duties & Taxes', amount: negT(buInBooks) }] : []),
+    ...(c13OfR42 ? [{ label: 'Rule 42 / 43 reversal', where: '7C / 7D', amount: negT(r42InBooks) }] : []),
+    ...(rest ? [{ label: 'ITC given up', where: 'ITC reco', amount: residual }] : []),
+  ];
+  const c12Parts = [...knownParts(true, isRest(c12Named)), ...(said12F ? [{ label: 'Claimed next FY', where: '12C', amount: said12F.part }] : [])];
+  const c14Parts = [...(c15Known.length ? knownParts(false, false) : []), ...(isRest(c14Named) ? [{ label: 'ITC given up', where: 'ITC reco', amount: residual }] : []),
+    ...(said14T ? [{ label: 'Claimed or reversed next FY', where: '12C', amount: negT(said14T.part) }] : [])];
 
   // ------------------------------------------------------------ Notice format
   const N = docs.notice;
@@ -2349,7 +2366,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       /** The remark must say why, not one word (itcStop.ts). */
       sayWhy?: boolean;
       /** The part of the difference the form itself makes, and the reason the working writes for it (12B in 12F). */
-      explained?: { text: string; residual: ValTax; reported?: string };
+      explained?: { text: string; residual: ValTax; reported?: string; parts?: ExplainedPart[] };
       /** ITC already taken off on a row of the form, not part of this difference (12C in 12F). */
       takenOff?: { where: string; amount: ValTax };
       /** The portal checks this line for equality: open on any difference, whatever reason is given. */
@@ -2992,7 +3009,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   });
   if (!ctx.no9c) push('gstr9c.12F', 'gstr9c', 'GSTR-9C 12F: un-reconciled ITC (E − D)', withT(0, c12E), withT(0, c12D), {
     direction: 'E − D', aLabel: 'Claimed in GSTR-9 (E)', bLabel: 'As per books (D)', remark: { table: '13', text: C.t13Reasons },
-    ...(c13Auto || said12F ? { explained: { text: c13Auto ?? '', residual: withT(0, said12F ? subT(c12Left, said12F.part) : c12Left), ...(said12F ? { reported: said12F.text } : {}) } } : {}),
+    ...(c13Auto || said12F ? { explained: { text: c13Auto ?? '', parts: c12Parts, residual: withT(0, said12F ? subT(c12Left, said12F.part) : c12Left), ...(said12F ? { reported: said12F.text } : {}) } } : {}),
     takenOff: { where: 'row 12C (claimed in the next FY)', amount: withT(0, c12C) },
   });
   if (!ctx.no9c && itc12On) {
@@ -3015,7 +3032,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // justification recorded against the old sign still stands, see `legacyFlip`).
   if (!ctx.no9c) push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
-    ...(c15Auto || said14T ? { explained: { text: c15Auto ?? '', residual: withT(0, said14T ? addT(c14Left, said14T.part) : c14Left), ...(said14T ? { reported: said14T.text, mayWrite: withT(0, c14Left) } : {}) } } : {}),
+    ...(c15Auto || said14T ? { explained: { text: c15Auto ?? '', parts: c14Parts, residual: withT(0, said14T ? addT(c14Left, said14T.part) : c14Left), ...(said14T ? { reported: said14T.text, mayWrite: withT(0, c14Left) } : {}) } } : {}),
   });
 
   // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
@@ -3023,6 +3040,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
   if (!bvpLegacy) shareRemarks(diffs, {
     tolerance: tol,
+    financialYear: ctx.financialYear,
     // "Claimed next FY, Table 13" is right on a GSTR-9 line and never goes to a GSTR-9C one but 14T (docs §84).
     stopped: (key, text) => !ctx.c9RemarkLegacy && !!remarkStop(key, text, ctx.financialYear),
     tableText: (key) => { const f = GSTR9C_LINKED_REASONS[key]?.field; return f ? C[f] ?? '' : ''; },

@@ -140,10 +140,9 @@ export const Table12Card: React.FC = () => {
       <FormGrid label="GSTR-9C Table 12" lines={t12Lines} heads={TAX_HEADS} labelWidth={320} />
       <Note tone="position">
         {I.on
-          ? '12B is GSTR-9 Table 6A1 and 12C is GSTR-9 Table 13 less Table 12 (claimed next year, net of what was reversed next year), from the filed GSTR-9 once it is pulled. Table 7J leaves 6A1 out, so 12B shows up in 12F: its reason is written in Table 13 by itself, and only the rest of 12F needs yours.'
+          ? '12B is GSTR-9 Table 6A1 and 12C is GSTR-9 Table 13 less Table 12 (claimed next year, net of what was reversed next year), from the filed GSTR-9 once it is pulled. Table 7J leaves 6A1 out, so 12B shows up in 12F: its reason is written in Table 13 by itself, and only the rest of 12F needs yours.' + (I.net12C ? ` 12C here: ${I.net12C}.` : '')
           : '12B is the Last Year Effect less 6A1 and 12C is GSTR-9 Table 13.'}
       </Note>
-      {I.net12C && <Note tone="info">12C here: {I.net12C}.</Note>}
       <ReasonsBox field="t13Reasons" code="13" title="Reasons for un-reconciled difference in ITC" diffKey="gstr9c.12F" />
       <div className="flex justify-end"><Rule4243ReasonButton field="t13Reasons" /></div>
     </SectionCard>

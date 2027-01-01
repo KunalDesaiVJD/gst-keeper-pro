@@ -9,12 +9,11 @@ import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { answersToo, otherSideWords, sameAmountRemarks, waitsWords, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { remarkStop } from '@/lib/gstr9/remarkRules';
-import { RemarkRulesNote } from './RemarkRules';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
 import { useWorkspace } from '../WorkspaceContext';
-import { RemarkTallyNote } from './RemarkTallyNote';
+import { RemarkVerdictLine } from './DifferencePanel';
 import { useRemarkEffects } from './useRemarkEffects';
 
 /**
@@ -28,7 +27,8 @@ export const SharedRemarkCard: React.FC<{ line: DiffLine; phone?: boolean; onLea
   return (
     <div role="note" className={cn('space-y-2 bg-muted/60', phone ? 'rounded-xl px-3.5 py-3 text-[13px]' : 'rounded-md px-2.5 py-2 text-xs', className)}>
       {s.other && <p className="text-foreground">Filled by itself. {otherSideWords(s)}</p>}
-      {s.sources.map((x) => <SourceRemark key={x.key} source={x} line={line} phone={phone} onLeave={onLeave} />)}
+      {s.words && <p className="whitespace-pre-line font-medium text-foreground">{s.words}</p>}
+      {s.sources.map((x) => <SourceRemark key={x.key} source={x} line={line} hideText={!!s.words} phone={phone} onLeave={onLeave} />)}
       {!s.closes && s.why && <p className="text-muted-foreground">{s.partial ? s.why : `It is not enough on this line yet: ${s.why}`}</p>}
     </div>
   );
@@ -63,10 +63,12 @@ export const AnswersTooNote: React.FC<{ line: DiffLine; phone?: boolean }> = ({ 
   const { workings: w } = useWorkspace();
   const lines = answersToo(w.diffs, line.key);
   if (!lines.length) return null;
+  if (lines.length === 1) return <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>Also answers {lines[0].label}.</p>;
   return (
-    <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>
-      This remark also answers {lines.length === 1 ? lines[0].label : `${lines.length} other lines: ${lines.map((x) => x.label).join('; ')}`}.
-    </p>
+    <details className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>
+      <summary className={cn('cursor-pointer', phone && 'flex min-h-[44px] items-center')}>Also answers {lines.length} other lines</summary>
+      <ul className="list-disc pl-4 pt-0.5">{lines.map((x) => <li key={x.key}>{x.label}</li>)}</ul>
+    </details>
   );
 };
 
@@ -78,7 +80,7 @@ export const OtherSideHint: React.FC<{ line: DiffLine; disp: BvpDisposition | nu
   return <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>{other.label} is the other side of this amount, so this remark fills it too.</p>;
 };
 
-const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boolean; onLeave?: () => void }> = ({ source: x, line, phone, onLeave }) => {
+const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; hideText?: boolean; phone?: boolean; onLeave?: () => void }> = ({ source: x, line, hideText, phone, onLeave }) => {
   const { workings: w, justify, canEditReasons, financialYear } = useWorkspace();
   const { suggest } = useRemarkEffects();
   const goFig = useGoFigure();
@@ -92,8 +94,7 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boo
     return (
       <div className="space-y-1.5" {...(isGstr9cLine(x.key) || isGstr9cLine(line.key) ? PERSON_ONLY : {})}>
         <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} autoFocus aria-label={`Remark: ${x.label}`} className={cn('bg-background', phone ? 'text-base' : 'text-xs')} />
-        <RemarkTallyNote line={d} remark={draft} />
-        <RemarkRulesNote lineKey={d.key} remark={draft} onTakeOut={setDraft} phone={phone} />
+        <RemarkVerdictLine line={d} remark={draft} onTakeOut={setDraft} phone={phone} />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!blanksWhy(draft) || !!remarkStop(d.key, draft, financialYear)}
             onClick={() => { justify(d.key, draft.trim(), d.diff); suggest(d, draft); setDraft(null); }}>Save everywhere</Button>
@@ -105,9 +106,9 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boo
   }
   return (
     <div className="space-y-1">
-      <p className="whitespace-pre-line text-foreground">{x.text}</p>
+      {!hideText && <p className="whitespace-pre-line text-foreground">{x.text}</p>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
-        <span className="inline-flex items-center gap-1"><Link2 className="h-3 w-3 shrink-0" aria-hidden />Entered on {x.label}</span>
+        <span className="inline-flex items-center gap-1"><Link2 className="h-3 w-3 shrink-0" aria-hidden />{hideText ? 'From the reason on' : 'Entered on'} {x.label}</span>
         {!phone && d && (
           <button type="button" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline" onClick={() => { onLeave?.(); goFig(diffTarget(d)); }}>
             Open<ArrowUpRight className="h-3 w-3" aria-hidden />

@@ -3096,3 +3096,29 @@ figures. A person still answers, reviews, marks prepared, verifies and locks; **
 - Paper B10 shows what was filled, the answers, and the figures kept as typed with Tally's beside them.
 
 Check: `node scripts/verify-annual-draft.mjs`, database test `test_94i_annual_draft.sql`.
+
+## 86. One layout for every difference, and reasons that follow the money (Kunal, 1 Jan 2027)
+
+"There are so many things to read, cant we be more clear about each section of entire 9/9c module? … software to be intelligent enough to understand … which comment or remarks can trigger the same comment
+or remarks elsewhere." The checks of §37, §55 to §57, §67, §80 and §84 had each put a box of their own under a remark. Their rules stand; they are now read in one place.
+
+**What a person sees** (the remark pop-up, the GSTR-9C reasons tables, the lists, the phone): `src/lib/gstr9/remarkView.ts`, drawn by `src/components/gstr9/remarks/DifferencePanel.tsx`.
+- **How much and why**: the difference, a row for each thing that explains it with its amount (a row of the form, a remark on another line, a part of this line's reason), and what is left. CGST and
+  SGST are one column while equal. The rows always add up to the difference. ITC lines read "higher" or "lower" than the books, never a minus (§45).
+- **One verdict on the remark**, the gravest: not accepted (§84), a blank (§56), nothing written, the difference changed since, a reason that runs the other way (new: "lapsed" on ITC claimed in excess, "DRC-03" on ITC
+  claimed short, on 12F and 14T; a warning only), figures that do not tally (§37), a rule's note, tallies. The rest opens on a click. Never more than one.
+- **Everything else** (how the year's total works, what goes in the table, what is filed) is under "More about this". A section's own description is one line.
+A new check on a remark is added to `remarkVerdict`, never as another box.
+
+**Reasons carried through netting** (`carryNetted` in `sharedRemarks.ts`). GSTR-9C 12F is 7J against the books after 12B and 12C, so its amount is rarely that of the line where the reason was given, and §67 could not match it.
+Where the reason on ITC reco (7J vs books) or on the year's Duties & Taxes, input, is split into parts, 12F takes the parts the form has no row for (given up, paid back by DRC-03) and leaves out Table 12, Table 13 and last
+year's ITC, which 12B / 12C report. 14T, which has no 12C row, may take the whole reason (§84 allows it in Table 15).
+- Only when the parts come to the line's own amount on every head within the tolerance, and run the way the words say. Else the line asks.
+- The words are made from the reason and amounts a person chose, by rule, no AI, as §74 does; a person's own words are used where they may stand in that table. Words of the assistant are never carried (§52).
+- Read, never stored, and never over a person's own words. Where those are stopped, blank or out of date, the reason at the source is offered: "Use this instead".
+- Stops are unchanged: an unexplained difference still holds the working.
+- A minus in 12B is worded as excess ITC of earlier years given back (§80). A working locked before the rules of §84 keeps the words it was signed with.
+
+**Papers**: D2 shows the same rows under each reasons table, and the list of differences has the column "What explains it".
+
+Check: `node scripts/verify-gstr9-remark-view.mjs`.
