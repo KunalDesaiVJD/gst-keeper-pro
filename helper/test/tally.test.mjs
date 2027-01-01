@@ -21,7 +21,7 @@ const tag = (k, v) => `<${k}>${esc(v)}</${k}>`;
 const A = (...v) => v.map((x, i) => tag(`A${i + 1}`, x)).join('\n');
 const B = (l, debit) => tag('B1', l) + tag('B2', -debit); // Tally: debit minus
 const G1 = '27AAAAA0000A1Z5'; const G2 = '24AAAAA0000A1ZB';
-const mode = { wrong: false, cut: false, hang: null, reversed: false, noPeriod: false };
+const mode = { wrong: false, blank: false, swapped: false, twin: false, cut: false, hang: null, reversed: false, noPeriod: false };
 const asked = [];
 const vch = (g, d, type, base, cg, rows, alloc) => ({ g, d, type, base, cg, rows, alloc });
 const BOOK = [
@@ -37,8 +37,13 @@ const server = http.createServer((req, res) => {
     const type = /<COLLECTION NAME="GstkColl"><TYPE>(\w+)</.exec(q)?.[1];
     const d = [...q.matchAll(/<SV(?:FROM|TO)DATE>([^<]+)</g)].map((m) => new Date(m[1] + ' UTC').toISOString().slice(0, 10));
     if (mode.hang && type === 'Voucher' && mode.hang(d)) return; // never answers
-    let body = type === 'Company' ? '' : tag('W1', mode.wrong ? 'guid-other' : 'guid-1');
-    if (type === 'Company') body += A('guid-1', 'Made Up & Co', '2024-04-01', '2026-03-31', 'AAAAA0000A', '', '', '');
+    let body = '';
+    const named = q.includes('<SVCURRENTCOMPANY>Made Up &amp; Co<');
+    assert.equal(named, /<LINE NAME="GstkLine0"><FIELDS>[^<]*,GstkWho<\/FIELDS>/.test(q), 'a named request says its company on every line');
+    if (type === 'Company') {
+      body += A(mode.swapped ? 'guid-2' : 'guid-1', 'Made Up & Co', '2024-04-01', '2026-03-31', 'AAAAA0000A', '', '', '');
+      if (mode.twin) body += A('guid-3', 'MADE UP & CO');
+    }
     if (type === 'TaxUnit') body += A('Maharashtra Registration', G1);
     if (type === 'Group') body += A('Sales Accounts', '\u0004 Primary', '1');
     if (type === 'Ledger') body += A('Ram & Sons', 'Sundry Debtors', '-50.00', '-1820', G2, '', '') + A('Sales 18%', 'Sales Accounts', '0', '1500.00', '', '', '');
@@ -49,6 +54,8 @@ const server = http.createServer((req, res) => {
         }
       }
     }
+    // Every line says the company Tally is on, as a real one does.
+    if (named) body = body.replace(/<A1>[^<]*<\/A1>/g, (x) => x + tag('W1', mode.wrong ? 'Another Co' : mode.blank ? '' : 'MADE UP & CO'));
     let out = `<ENVELOPE>\r\n${body.replace('\u0004', '&#4;')}\r\n</ENVELOPE>`;
     if (mode.cut) out = out.slice(0, -30);
     res.writeHead(200, { 'content-type': 'text/xml' }); res.end(Buffer.from(out, 'utf16le'));
@@ -92,6 +99,8 @@ assert.deepEqual((await all('2025-05-01', '2025-05-31')).v.map((v) => v.g), ['v4
 mode.noPeriod = false;
 // another company, a cut answer, Tally closed, a stop
 mode.wrong = true; await fails(all(...YEAR), 'company'); await fails(T.readMasters(co, ...YEAR), 'company'); mode.wrong = false;
+for (const k of ['blank', 'swapped', 'twin']) { mode[k] = true; await fails(all(...YEAR), 'company'); await fails(T.readMasters(co, ...YEAR), 'company'); mode[k] = false; }
+await assert.rejects((async () => { mode.wrong = true; await all(...YEAR); })(), /answered for "Another Co", not "Made Up & Co"/); mode.wrong = false;
 mode.cut = true; await fails(T.readMasters(co, ...YEAR), 'reply'); mode.cut = false;
 const ac = new AbortController(); ac.abort(); await fails(T.readMasters(co, ...YEAR, { signal: ac.signal }), 'stopped');
 // the desk: what may be read comes from the database, every batch waits for the page's "saved"
