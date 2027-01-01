@@ -9,13 +9,13 @@ export const booksError = (e: { message: string }): Error => new Error(e.message
 export async function loadBooksState(clientId: string, fy: string): Promise<BooksState | null> {
   const [m, r] = await Promise.all([
     supabase.from('tally_company_matches').select('id, company_guid, company_name, gstin, matched_on, reason, matched_by_name, matched_at').eq('client_id', clientId).is('removed_at', null).maybeSingle(),
-    supabase.from('annual_books_reads').select('id, company_name, gstin, status, months_done, entries, checks, note, started_by_name, started_at, finished_at')
+    supabase.from('annual_books_reads').select('id, company_name, gstin, status, months_done, entries, checks, note, started_by_name, started_at, finished_at, entries_deleted_at')
       .eq('client_id', clientId).eq('financial_year', fy).order('started_at', { ascending: false }).limit(6),
   ]);
   for (const x of [m, r]) if (x.error) { if (notThere(x.error)) return null; throw x.error; }
   const reads = (r.data ?? []).map((x): BooksRead => ({
     id: x.id, companyName: x.company_name, gstin: x.gstin, status: x.status as BooksStatus, monthsDone: x.months_done ?? [], entries: x.entries,
-    checks: (x.checks ?? {}) as Partial<BooksChecks>, note: x.note, by: x.started_by_name, startedAt: x.started_at, finishedAt: x.finished_at,
+    checks: (x.checks ?? {}) as Partial<BooksChecks>, note: x.note, by: x.started_by_name, startedAt: x.started_at, finishedAt: x.finished_at, entriesDeletedAt: x.entries_deleted_at,
   }));
   return {
     match: m.data ? { id: m.data.id, companyGuid: m.data.company_guid, companyName: m.data.company_name, gstin: m.data.gstin, on: m.data.matched_on as 'gstin' | 'pan', reason: m.data.reason, by: m.data.matched_by_name, at: m.data.matched_at } : null,

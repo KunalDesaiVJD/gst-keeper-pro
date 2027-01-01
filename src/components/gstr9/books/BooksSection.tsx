@@ -105,7 +105,7 @@ export const BooksSection: React.FC = () => {
       </SectionCard>
       {read && <LedgerTable ledgers={ledgers.data} error={ledgers.error as Error | null} onOpen={setOpen} />}
       {pick && <MatchDialog gstin={client.gstin} clientId={client.id} onClose={() => setPick(false)} onDone={() => { setPick(false); void refetch(); }} />}
-      {open && read && <EntriesDialog readId={read.id} ledger={open} fy={financialYear} onClose={() => setOpen(null)} />}
+      {open && read && <EntriesDialog readId={read.id} ledger={open} fy={financialYear} trimmed={!!read.entriesDeletedAt} onClose={() => setOpen(null)} />}
     </div>
   );
 };
@@ -152,7 +152,7 @@ const LedgerTable: React.FC<{ ledgers?: BooksLedger[]; error: Error | null; onOp
   );
 };
 
-const EntriesDialog: React.FC<{ readId: string; ledger: BooksLedger; fy: string; onClose: () => void }> = ({ readId, ledger, fy, onClose }) => {
+export const EntriesDialog: React.FC<{ readId: string; ledger: BooksLedger; fy: string; trimmed?: boolean; onClose: () => void }> = ({ readId, ledger, fy, trimmed, onClose }) => {
   const months = booksMonths(fy);
   const moved = (i: number) => !!(ledger.debits[i] || ledger.credits[i]);
   const [at, setAt] = useState(() => Math.max(0, months.findIndex((_, i) => moved(i))));
@@ -190,7 +190,7 @@ const EntriesDialog: React.FC<{ readId: string; ledger: BooksLedger; fy: string;
                   <td className={cn(td, num)}><Money value={Number(v.a)} /></td>
                 </tr>
               ))}
-              {got?.rows && !got.rows.length && <tr><td colSpan={5} className={cn(td, 'text-muted-foreground')}>No entries of this GSTIN in {monthWords(months[at])}.</td></tr>}
+              {got?.rows && !got.rows.length && <tr><td colSpan={5} className={cn(td, 'text-muted-foreground')}>{trimmed ? 'Deleted 90 days after filing. Only entries behind a figure of the working are kept.' : `No entries of this GSTIN in ${monthWords(months[at])}.`}</td></tr>}
               {got && !got.rows && <tr><td colSpan={5} className={cn(td, got.error ? 'text-destructive' : 'text-muted-foreground')}>{got.error ? `The entries could not be loaded: ${got.error}` : 'Loading…'}</td></tr>}
             </tbody>
           </table>

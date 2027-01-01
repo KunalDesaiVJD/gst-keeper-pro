@@ -1399,6 +1399,7 @@ export type Database = {
       }
       annual_books_reads: {
         Row: {
+          entries_deleted_at: string | null
           id: string
           client_id: string
           financial_year: string
@@ -1416,6 +1417,7 @@ export type Database = {
           finished_at: string | null
         }
         Insert: {
+          entries_deleted_at?: string | null
           id?: string
           client_id?: string
           financial_year?: string
@@ -1433,6 +1435,7 @@ export type Database = {
           finished_at?: string | null
         }
         Update: {
+          entries_deleted_at?: string | null
           id?: string
           client_id?: string
           financial_year?: string
@@ -1496,6 +1499,72 @@ export type Database = {
           diff?: number
           debits?: number[]
           credits?: number[]
+        }
+        Relationships: []
+      }
+      annual_drafts: {
+        Row: {
+          client_id: string
+          financial_year: string
+          read_id: string | null
+          status: string
+          written: Json
+          summary: Json
+          ledgers: string[]
+          by_id: string | null
+          by_name: string | null
+          at: string
+        }
+        Insert: {
+          client_id?: string
+          financial_year?: string
+          read_id?: string | null
+          status?: string
+          written?: Json
+          summary?: Json
+          ledgers?: string[]
+          by_id?: string | null
+          by_name?: string | null
+          at?: string
+        }
+        Update: {
+          client_id?: string
+          financial_year?: string
+          read_id?: string | null
+          status?: string
+          written?: Json
+          summary?: Json
+          ledgers?: string[]
+          by_id?: string | null
+          by_name?: string | null
+          at?: string
+        }
+        Relationships: []
+      }
+      annual_ledger_choices: {
+        Row: {
+          client_id: string
+          key: string
+          value: string
+          by_id: string | null
+          by_name: string | null
+          at: string
+        }
+        Insert: {
+          client_id?: string
+          key?: string
+          value?: string
+          by_id?: string | null
+          by_name?: string | null
+          at?: string
+        }
+        Update: {
+          client_id?: string
+          key?: string
+          value?: string
+          by_id?: string | null
+          by_name?: string | null
+          at?: string
         }
         Relationships: []
       }
@@ -13592,6 +13661,23 @@ export type Database = {
           p_fresh?: boolean
         }
         Returns: Json
+      }
+      annual_draft_answer: {
+        Args: {
+          p_client_id: string
+          p_answers: Json
+        }
+        Returns: undefined
+      }
+      annual_draft_apply: {
+        Args: {
+          p_client_id: string
+          p_financial_year: string
+          p_read_id: string
+          p_docs: Json
+          p_draft: Json
+        }
+        Returns: undefined
       }
       annual_paper_add: {
         Args: {

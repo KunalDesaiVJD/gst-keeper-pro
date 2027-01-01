@@ -1,7 +1,7 @@
 // What the Annual Return workspace shows beyond the MASTER_PMS sheets (Kunal, 31 Dec 2026: "the export should cover the
 // entire workings and nothing to be left"). papers.ts keeps each sheet's own layout, row ids and links; this file adds
 // what a step's sub-tabs, notes and statuses say under it (supplement, called by paper()), and the papers for screens
-// that have no sheet of their own: A4, A5, B7, B8, B9, C1A, D1A, D2B and F2.
+// that have no sheet of their own: A4, A5, B7, B8, B9, B10, C1A, D1A, D2B and F2.
 // Rules: a figure is read from the working (docs / Workings) or from PaperExtras, never worked again here; nothing calls
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
@@ -583,7 +583,7 @@ function carpetDetail(s: Spec, p: PaperBuilder, c: Ctx): void {
 
 // ─── Papers of their own ────────────────────────────────────────────────────────────────────────────
 
-export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; B9(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
+export interface ExtraPaper { A4(): WorkingPaper; A5(): WorkingPaper; B7(): WorkingPaper; B8(): WorkingPaper; B9(): WorkingPaper; B10(): WorkingPaper; C1A(): WorkingPaper; D1A(): WorkingPaper; D2B(): WorkingPaper; F2(): WorkingPaper }
 
 const G1A_ROWS: Array<[string, string]> = [
   ['b2c', '4A  B2C supplies'], ['b2b', '4B  B2B supplies'], ['exp', '4C  Exports on payment of tax'], ['sez', '4D  SEZ on payment of tax'], ['deemed', '4E  Deemed exports'],
@@ -738,6 +738,44 @@ export function extraPapers(c: Ctx): ExtraPaper {
       const g = new Grid(s, p, [['PAPER', 48], ['WHAT IT IS', 30], ['READING', 16], ['NOT READ, AND WHY', 60], ['ADDED BY', 30]]);
       list.forEach((q) => g.data(q.fromZip ? `${q.name} (from ${q.fromZip})` : q.name, q.type ? PAPER_TYPES[q.type] ?? 'Something else' : 'Not said', PAPER_STATUS_WORDS[q.status],
         [paperCaution(q, c.meta.gstin), paperGaps(q)].filter(Boolean).join('. '), `${q.by ?? 'Staff'}, ${fmtDateTime(q.at)}`));
+      return paper(c, s, p);
+    },
+
+    B10() {
+      const p = new PaperBuilder();
+      const s: Spec = {
+        ref: 'B10', title: 'PREPARED FROM TALLY — What the books filled, the answers and the figures kept as typed', sheet: 'B10 PREPARED FROM TALLY', phase: 'collect', master: '—',
+        source: 'Source: Portal data › Prepare 9/9C. Blank cells of B1 to B5 filled from the Tally entries of B8; figures typed by staff were not touched', widths: [48, 52, 22, 22, 44], freezeCols: 1,
+      };
+      const D = x.draft;
+      p.h1('PREPARED FROM TALLY');
+      if (!D?.live || !D.summary) {
+        p.note(D === undefined ? 'Whether the working was prepared from Tally was not loaded for this file.' : 'No figure of this working was filled from Tally.');
+        return paper(c, s, p);
+      }
+      const S = D.summary;
+      facts(s, p, 'The draft', [['Put in by', `${D.by ?? 'Staff'}, ${fmtDateTime(D.at)}`], ['Figures and rows filled', String(S.count)], ['Entries worked', S.facts.entries.toLocaleString('en-IN')],
+        ['Entries left for a person', String(S.facts.undecided)]]);
+      const W = D.written;
+      const f = new Grid(s, p, [['LEDGER', 48], ['WHERE', 52], ['VALUE', 22], ['TAX', 22], ['RATE', 44]]);
+      const tax = (r: { igst: number; cgst: number; sgst: number | null; cess: number }) => r.igst + r.cgst + (r.sgst ?? r.cgst) + r.cess;
+      W.partA.forEach((r) => f.data(r.ledger, 'Sales, taxed', r.taxable, tax(r), r.rate === null ? 'More than one' : `${r.rate}%`));
+      W.partB.forEach((r) => f.data(r.ledger, 'Sales, without GST', r.amount, null, ''));
+      W.purchases.forEach((r) => f.data(r.ledger, 'Purchases & ITC', r.taxable, tax(r), r.rate === null ? 'More than one' : `${r.rate}%`));
+      W.rcm.forEach((r) => f.data(r.name, 'RCM', Object.values(r.months).reduce((a, m) => a + (Number(m.taxable) || 0), 0), null, `${r.rate}%`));
+      const months = Object.keys(W.dto).length + Object.keys(W.dti).length;
+      if (months) p.note(`${months} month figures of Duties & Taxes (B3, B4) were filled too.`);
+      const said = S.questions.filter((q) => q.kind !== 'audited');
+      if (said.length) {
+        p.h2('What Tally did not settle, and the answer given');
+        const g = new Grid(s, p, [['LEDGER', 48], ['QUESTION', 52], ['AMOUNT', 22], ['', 22], ['ANSWER', 44]]);
+        said.forEach((q) => g.data(q.title, q.why, q.amount, null, q.kind === 'person' ? 'Entered by hand' : q.options.find((o) => o.v === q.answer)?.label ?? 'Not answered'));
+      }
+      if (S.kept.length) {
+        p.h2('Figures kept as typed, with Tally’s beside them');
+        const g = new Grid(s, p, [['PLACE', 48], ['SHEET', 52], ['TYPED', 22], ['TALLY', 22], ['DIFFERENCE', 44]]);
+        S.kept.forEach((k) => g.data(k.place, k.sheet, k.typed, k.tally, k.typed - k.tally));
+      }
       return paper(c, s, p);
     },
 

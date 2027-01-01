@@ -2536,7 +2536,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     cover(ctx),
     signOff(ctx),
     more.A4(), ...(forClient ? [] : [more.A5()]),
-    plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx), more.B7(), more.B8(), more.B9(),
+    plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx), more.B7(), more.B8(), more.B9(), more.B10(),
     gstr9Output(ctx), more.C1A(), gstr9Input(ctx), ...(input.itcCase && !forClient ? [itcCasePaper(ctx, input.itcCase)] : []), ...(needsR42(w) ? [rule42Paper(ctx)] : []), rule86bPaper(ctx), writeOffPaper(ctx), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);

@@ -34,6 +34,9 @@
 // Mode 'itc_case' (30 Dec 2026): { mode, clientId, case } → how the ITC table of one Annual Return working is drawn, the
 // logic of each row and a verdict on each remark, { ok, answer, digest, at, by } (one tool, record_case; diffTable.ts). The
 // app gives every amount.
+// Modes 'books_case' and 'paper_total' (1 Jan 2027): { mode, clientId, financialYear, questions } → a suggested answer to what
+// Tally did not settle, and { …, paperId } → the total income printed in a scanned paper (booksCase.ts). Only for a client
+// whose AI consent is recorded.
 //
 // Mode 'variance_summary' (26 Nov 2026): { mode, clientId, financialYear, cells, remarks, nextFy } → why the final GSTR-9
 // differs from the system-computed GSTR-9, per table, and the differences no
@@ -42,6 +45,7 @@
 
 import { loadFirm } from '../_shared/firm.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { Buffer } from 'node:buffer';
 import { resolveClaudeKey } from '../_shared/claudeKey.ts';
 import { actingHeaders, ALLOW_HEADERS, AuthError, clientInScope, requireSession, type Session } from '../_shared/session.ts';
 import { AI_MODEL } from '../_shared/aiModel.ts';
@@ -53,6 +57,7 @@ import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSys
 import { caseSystemPrompt, caseUserText, parseCaseRequest, RECORD_CASE_TOOL, validateCase, type CaseAnswer } from './diffTable.ts';
 import { askOnce, CLAIM_MS, claimKey, OLD_PAGE, sha256, triggerOf, type AnnualAnswer, type AnnualStore } from './annualGate.ts';
 import { helpSystemPrompt, helpUserText, parseHelpRequest, parseMark, RECORD_HELP_TOOL, validateHelp, withMark, type HelpAnswer } from './helpReview.ts';
+import { booksSystemPrompt, booksUserText, MAX_SCAN_BYTES, paperSystemPrompt, parseBooksRequest, parsePaperRequest, RECORD_ANSWERS_TOOL, RECORD_TOTAL_TOOL, validateBooks, validateTotal, type BooksAnswer, type PaperTotal } from './booksCase.ts';
 import { entitySystemPrompt, entityUserText, parseEntityRequest, RECORD_ENTITY_TOOL, validateEntity, type EntityReading } from './rule86bEntity.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -369,7 +374,7 @@ function annualStore(sb: SupabaseClient, clientId: string, financialYear: string
 async function annualAsk<T>(
   sb: SupabaseClient, gate: Gate, body: Record<string, unknown>,
   q: { clientId: string; financialYear: string; key: string; digest?: string },
-  opts: { system: SystemBlock[]; tool: Tool; user: string; validate: (input: unknown) => T | { error: string }; what: string },
+  opts: { system: SystemBlock[]; tool: Tool; user: string; files?: FileBlock[]; validate: (input: unknown) => T | { error: string }; what: string },
 ): Promise<AnnualAnswer<T>> {
   const t = triggerOf(body);
   if (!t) return { error: OLD_PAGE };
@@ -384,13 +389,13 @@ async function annualAsk<T>(
 async function oneToolCall<T>(
   sb: SupabaseClient,
   gate: Gate,
-  opts: { system: SystemBlock[]; tool: Tool; user: string; validate: (input: unknown) => T | { error: string }; what: string; route: string },
+  opts: { system: SystemBlock[]; tool: Tool; user: string; files?: FileBlock[]; validate: (input: unknown) => T | { error: string }; what: string; route: string },
 ): Promise<{ value: T } | { error: string }> {
   const client = await claudeClient(sb);
   if (client instanceof Response) return { error: ((await client.json()) as { error?: string }).error ?? 'No Claude API key is saved.' };
 
   const name = opts.tool.name;
-  const messages: Msg[] = [{ role: 'user', content: opts.user }];
+  const messages: Msg[] = [{ role: 'user', content: opts.files ? [...opts.files, { type: 'text', text: opts.user }] as never : opts.user }];
   const total: TurnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let calls = 0;
   let model = AI_MODEL;
@@ -517,6 +522,48 @@ async function helpReviewMode(sb: SupabaseClient, body: Record<string, unknown>,
   return json(200, { ok: true, answer: r.value, digest: parsed.digest, at: r.at, by: r.by });
 }
 
+/** Books and papers carry party names: they go to the AI only for a client whose consent is recorded. */
+async function booksGate(sb: SupabaseClient, gate: Gate, clientId: string): Promise<Response | null> {
+  if (!(await clientInScope(gate.session, clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const { data } = await sb.from('clients').select('ai_consent_at, ai_opt_out').eq('id', clientId).maybeSingle();
+  if (!data?.ai_consent_at || data.ai_opt_out) return json(200, { ok: false, error: 'This client’s consent to AI is not recorded, so its books and papers are not sent to the assistant.' });
+  return null;
+}
+
+async function booksCaseMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parseBooksRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  const no = await booksGate(sb, gate, parsed.clientId);
+  if (no) return no;
+  const r = await annualAsk<BooksAnswer>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: 'books' }, {
+    system: booksSystemPrompt(parsed.financialYear), tool: RECORD_ANSWERS_TOOL, user: booksUserText(parsed), validate: (i) => validateBooks(i, parsed), what: 'suggestions',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant gave no suggestions: ${r.error}` });
+  return json(200, { ok: true, picks: r.value.picks });
+}
+
+async function paperTotalMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parsePaperRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  const no = await booksGate(sb, gate, parsed.clientId);
+  if (no) return no;
+  const { data: p } = await sb.from('annual_papers').select('name, path, size, sha256').eq('id', parsed.paperId).eq('client_id', parsed.clientId).eq('financial_year', parsed.financialYear).is('removed_at', null).maybeSingle();
+  if (!p) return json(200, { ok: false, error: 'This paper is no longer there.' });
+  if (Number(p.size) > MAX_SCAN_BYTES) return json(200, { ok: false, error: 'This file is over 10 MB. Upload only the pages of the profit and loss account.' });
+  const ext = String(p.path).toLowerCase().split('.').pop() ?? '';
+  const image = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' }[ext];
+  if (ext !== 'pdf' && !image) return json(200, { ok: false, error: 'Only a PDF or a photo can be read this way.' });
+  const { data: blob, error } = await sb.storage.from('annual-return-papers').download(p.path);
+  if (error || !blob) return json(200, { ok: false, error: 'The file could not be opened.' });
+  const files = fileBlocks([{ name: 'paper', kind: image ? 'image' : 'pdf', media_type: image, data: Buffer.from(await blob.arrayBuffer()).toString('base64') }]);
+  if ('error' in files) return json(200, { ok: false, error: files.error });
+  const r = await annualAsk<PaperTotal>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: `paper:${parsed.paperId}`, digest: p.sha256 }, {
+    system: paperSystemPrompt(parsed.financialYear), tool: RECORD_TOTAL_TOOL, files: files.blocks, user: 'Read this paper and call record_total.', validate: validateTotal, what: 'a reading',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant could not read the paper: ${r.error}` });
+  return json(200, { ok: true, total: r.value });
+}
+
 /** Mode 'help_mark': a finding set aside as not a mistake, with the reason, or put back. No AI. */
 async function helpMarkMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
   const m = parseMark(body);
@@ -578,6 +625,8 @@ Deno.serve(async (req) => {
   if (body.mode === 'variance_summary') return varianceSummaryMode(sb, body, gate);
   if (body.mode === 'itc_case') return itcCaseMode(sb, body, gate);
   if (body.mode === 'help_review') return helpReviewMode(sb, body, gate);
+  if (body.mode === 'books_case') return booksCaseMode(sb, body, gate);
+  if (body.mode === 'paper_total') return paperTotalMode(sb, body, gate);
   if (body.mode === 'help_mark') return helpMarkMode(sb, body, gate);
   if (body.mode === 'rule86b_entity') return rule86bEntityMode(sb, body, gate);
   if (body.mode === 'writeoff_effect') return writeOffEffectMode(sb, body, gate);

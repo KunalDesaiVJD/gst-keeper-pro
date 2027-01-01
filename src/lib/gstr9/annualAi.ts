@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { sessionsEndedAt } from '@/lib/assistant/api';
 
-export type AnnualAiMode = 'itc_case' | 'remark_effect' | 'variance_summary' | 'writeoff_effect' | 'rule86b_entity' | 'help_review';
+export type AnnualAiMode = 'itc_case' | 'remark_effect' | 'variance_summary' | 'writeoff_effect' | 'rule86b_entity' | 'help_review' | 'books_case' | 'paper_total';
 /** What started it. `again`: the person asks afresh although nothing changed. */
 export type AnnualAiStart = { trigger: 'button'; again?: boolean } | { trigger: 'prepared' };
 
