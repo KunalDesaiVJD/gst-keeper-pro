@@ -55,7 +55,7 @@ import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
 import { isYearTotalLine, splitWords } from '../bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from '../linkedReasons';
-import { checkRemark, remarkTableOf } from '../remarkRules';
+import { checkRemark, remarkTableOf, reportedLead } from '../remarkRules';
 import { sharedOnPaper } from '../sharedRemarks';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
@@ -2137,8 +2137,8 @@ function gstr9c(c: Ctx): WorkingPaper {
     const field = GSTR9C_LINKED_REASONS[diffKey]?.field;
     const shared = field ? W.sharedReasons[field] : '';
     r.data('', { v: typed || shared || '—', span: 7 });
-    // What 12C already reports is not a remark (docs §84): said here for the reader, never in the filed table.
-    if (reported(diffKey)) r.data('', { v: `No remark needed: ${reported(diffKey)}`, span: 7, italic: true, muted: true });
+    // What 12C already reports asks for no remark (docs §84): said here for the reader, never in the filed table.
+    if (reported(diffKey)) r.data('', { v: `${reportedLead(w.diffs.find((x) => x.key === diffKey)!.explained!)}: ${reported(diffKey)}`, span: 7, italic: true, muted: true });
     const table = remarkTableOf(diffKey);
     (table ? checkRemark(table, [docs.gstr9c[field!], shared, just(diffKey)].filter(Boolean).join('\n'), w.ctx.financialYear) : []).forEach((x) => r.data('', { v: `${x.level === 'stop' ? 'Not accepted in this table' : 'To check'}: “${x.words}”. ${x.why}`, span: 7, ...(x.level === 'stop' ? { fill: 'bad' as const } : { italic: true, muted: true }) }));
     // The table read from elsewhere is that remark already.

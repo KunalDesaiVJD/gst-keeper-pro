@@ -2,9 +2,11 @@
  * What a GSTR-9C remark may and may not say (Kunal, 1 Jan 2027: "CY ITC claimed in next FY shall never be part of 9C
  * remarks since it is already indicated in 9 & 9c separately in specific tab"; docs/GSTR9_9C_WORKINGS.md §84).
  *
- * One rule behind all of them: what the form holds in a row of its own is not explained again in Tables 6, 8, 10, 13 or 15.
- *  - `stop`: this FY's ITC claimed, or reversed, in the next FY. Not accepted in any of the five tables: the line stays
- *    open, Save is off, and the GSTR-9C JSON is not made.
+ * One rule behind all of them: what the form holds in a row of its own is not explained again in the reasons.
+ *  - `stop`: this FY's ITC claimed, or reversed, in the next FY. Not accepted in Tables 6, 8, 10 and 13: the line stays
+ *    open, Save is off, and the GSTR-9C JSON is not made. Table 15 takes it, and last year's ITC claimed this FY (Kunal,
+ *    1 Jan 2027: "tab 14 of 9c remarks can contain remarks of CY ITC claimed in next FY & PY ITC claimed in CY"): Table 14
+ *    has no row for either.
  *  - `note`: words that usually belong in another row. Said beside the box; a person decides.
  *
  * Every door reads this one module: the boxes, Help, a remark shared from a GSTR-9 line, the engine, the portal JSON and
@@ -54,8 +56,8 @@ export const REMARK_GUIDE: Record<RemarkTable, RemarkGuide> = {
     not: [NEXT_ITC, 'ITC of earlier years claimed this FY: 12B, and the working writes its reason', 'Unpaid RCM: Table 10'],
   },
   '15': {
-    write: ['ITC in the expense heads given up or lapsed', 'ITC claimed above the books and paid back by DRC-03', 'The amount of each, per head'],
-    not: [NEXT_ITC, 'ITC of earlier years claimed this FY: 12B, never part of 14T', 'Unpaid RCM: Table 10'],
+    write: ['ITC of this FY claimed or reversed in the next FY: Table 14 has no row for it', 'ITC of an earlier FY claimed this FY', 'ITC in the expense heads given up or lapsed', 'ITC claimed above the books and paid back by DRC-03', 'The amount of each, per head'],
+    not: ['Unpaid RCM: Table 10'],
   },
 };
 
@@ -119,13 +121,15 @@ export function checkRemark(table: RemarkTable, text: string | null | undefined,
   const add = (rule: RemarkRuleId, level: RemarkIssue['level'], words: string, why: string) => { if (!out.some((o) => o.rule === rule)) out.push({ rule, level, words: clip(words), why }); };
   const itcTable = table === '13' || table === '15';
   const turnover = table === '6' || table === '8';
+  /** Table 14 has no row for next year's or last year's ITC, so Table 15 may name them. */
+  const noRow = table === '15';
   const fy = yearOf(financialYear);
   const whole = text ?? '';
   const aboutItc = itcTable || ITC.test(whole);
   remarkSentences(whole).forEach((s) => {
     const acts = actsIn(s);
     const ofItc = itcTable || ITC.test(s) || (aboutItc && /\bit\b/i.test(s));
-    timesIn(s, fy + 1, NEXT_WORDS).forEach((t) => {
+    if (!noRow) timesIn(s, fy + 1, NEXT_WORDS).forEach((t) => {
       const a = actAt(s, t, acts);
       if (ofItc && ((a?.act === 'claim' && !a.not) || (!acts.length && ITC.test(s)))) {
         add('next_claim', 'stop', s, `ITC of FY ${financialYear} claimed in the next FY is never a GSTR-9C remark. It is already shown in GSTR-9 Tables 8C and 13 and in GSTR-9C 12C. Take it out; if its amount is missing there, enter it on ITC reco.`);
@@ -135,10 +139,8 @@ export function checkRemark(table: RemarkTable, text: string | null | undefined,
         add('next_supply', 'note', s, 'A supply or credit note of this FY declared in the next FY belongs in GSTR-9 Table 10 or 11, which 5Q, 7F and 9Q already take in. Keep this only if the filed GSTR-9 does not hold it.');
       }
     });
-    if (itcTable && timesIn(s, fy - 1, LAST_WORDS).length && acts.some((a) => a.act === 'claim' && !a.not)) {
-      add('last_year', 'note', s, table === '13'
-        ? 'ITC of an earlier FY claimed this FY is row 12B (GSTR-9 Table 6A1), and the working writes its reason here by itself. Do not write it again.'
-        : 'ITC of an earlier FY claimed this FY is row 12B (GSTR-9 Table 6A1). It is not part of 14T, so it explains nothing here.');
+    if (table === '13' && timesIn(s, fy - 1, LAST_WORDS).length && acts.some((a) => a.act === 'claim' && !a.not)) {
+      add('last_year', 'note', s, 'ITC of an earlier FY claimed this FY is row 12B (GSTR-9 Table 6A1), and the working writes its reason here by itself. Do not write it again.');
     }
     if (turnover) {
       const row = /\bunbilled\b/i.test(s) ? '5B or 5H (unbilled revenue)' : /\b(?:foreign exchange|forex|exchange (?:rate )?(?:difference|fluctuation|gain|loss))\b/i.test(s) ? '5N (foreign exchange)'
@@ -158,12 +160,13 @@ const HEAD = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const words = (t: Tax) => HEADS.filter((h) => Math.abs(t[h]) >= 0.005).map((h) => `${HEAD[h]} ${Math.abs(t[h]).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
 
-/** What needs no remark on 12F or 14T, because 12C already reports it: the amount that comes off, and the words. */
+/** What 12F or 14T need not be given a remark for, because 12C already reports it: the amount that comes off, and the words. */
 export interface ReportedIn12C { part: Tax; text: string }
 
 /**
  * 14T has no row for 12C: ITC in the books and claimed next FY shows there as a difference though 12C reports it. The
- * part of 14T that 12C explains, per head: never more than 12C, and only where the two run opposite ways.
+ * part of 14T that 12C explains, per head: never more than 12C, and only where the two run opposite ways. A remark may
+ * name it, and none is asked for it.
  */
 export function reportedIn14(left: Tax, c12C: Tax, financialYear: string): ReportedIn12C | null {
   const part: Tax = { i: 0, c: 0, s: 0, x: 0 };
@@ -174,7 +177,7 @@ export function reportedIn14(left: Tax, c12C: Tax, financialYear: string): Repor
   const reversed = HEADS.some((h) => part[h] < 0);
   return {
     part,
-    text: `${said} is ITC of FY ${financialYear} ${claimed && reversed ? 'claimed or reversed' : claimed ? 'claimed' : 'reversed'} in the next FY. It is already reported in GSTR-9 Table ${claimed && reversed ? '12 / 13' : claimed ? '13' : '12'} and GSTR-9C 12C, so it needs no remark here.`,
+    text: `${said} is ITC of FY ${financialYear} ${claimed && reversed ? 'claimed or reversed' : claimed ? 'claimed' : 'reversed'} in the next FY (GSTR-9 Table ${claimed && reversed ? '12 / 13' : claimed ? '13' : '12'}, GSTR-9C 12C). Table 14 has no row for it, so you may say so in Table 15; it is not compulsory.`,
   };
 }
 
@@ -192,6 +195,9 @@ export function reportedIn12F(left: Tax, c12C: Tax, t13: Tax, suspendedNet: Tax,
   const said = words(part);
   return said ? { part, text: `${said} is ITC of FY ${financialYear} suspended this FY and claimed in the next FY. It is already reported in GSTR-9 Table 13 and GSTR-9C 12C, so it needs no remark here.` } : null;
 }
+
+/** How the words of `reported` are introduced: on 14T a person may still write the remark. */
+export const reportedLead = (e: { mayWrite?: unknown }): string => (e.mayWrite ? 'A remark is optional' : 'No remark needed');
 
 /** Why the remark of this line cannot stand on GSTR-9C; null = it can. GSTR-9 lines are not restricted. */
 export function remarkStop(lineKey: string, text: string | null | undefined, financialYear: string): string | null {
