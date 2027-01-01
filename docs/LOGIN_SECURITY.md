@@ -28,7 +28,10 @@ app `src/lib/authSession.ts`, `src/contexts/AuthContext.tsx`, `src/pages/LoginPa
 3. **Idle lock.** 15 minutes (`auth_security_settings.idle_lock_minutes`) with no
    key, mouse, touch or scroll in any tab locks every tab of the browser
    (localStorage, survives a reload). The password unlocks (checked by the
-   function); five wrong passwords end the sign-in.
+   function); five wrong passwords end the sign-in. The lock is a native modal
+   `<dialog>` (`showModal`, 1 Jan 2027), above every pop-up and with the page under
+   it inert; as a plain layer, an open pop-up (the Helper update window) took its
+   clicks and typing and nobody could unlock. Never turn it back into a `div`.
 4. **IP log.** Every step (signed in, wrong password, wrong code, blocked,
    replaced, locked, unlocked, signed out, reset) is a row in
    `auth_login_activity` with the caller's IP (`x-forwarded-for`) and browser.
